@@ -37,7 +37,7 @@ export interface BirthdayPerson {
 export interface MonthBirthdays {
   /** New membership sheet — full dates, sorted by day. */
   newMembers: BirthdayPerson[];
-  /** Old (legacy) membership sheet — month only, sorted by name. */
+  /** Old (legacy) membership sheet — full dates, sorted by day. */
   oldMembers: BirthdayPerson[];
 }
 

@@ -194,82 +194,42 @@ function looksLikeCellGroup(header: string) {
   return h === "cg" || h === "cell group" || h.includes("cell group");
 }
 
-function looksLikeBirthday(header: string) {
-  const h = header.trim().toLowerCase();
-  return h.includes("ulang tahun") || h.includes("birthday") || h.includes("birth");
+/**
+ * The birthday column in each members sheet. Both hold the full date written
+ * as month/day/year, e.g. "2/17/1997".
+ */
+const NEW_BIRTHDAY_COLUMN = "Ulang Tahun/ Birthday";
+const OLD_BIRTHDAY_COLUMN = "Birthday";
+
+/** Compare headers ignoring case and extra whitespace. */
+function normalizeHeader(header: string) {
+  return header.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-/**
- * Match the old sheet's full-date "Birthday" column, while avoiding the
- * month-name-only "Birthday Month" column.
- */
-function looksLikeBirthdayDate(header: string) {
-  const h = header.trim().toLowerCase();
-  if (h === "birthday") return true;
-  return (
-    (h.includes("birthday") ||
-      h.includes("ulang tahun") ||
-      h.includes("tanggal lahir")) &&
-    !h.includes("month")
-  );
-}
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /**
- * Parse a birthday cell written as day/month/year (e.g. "15/06/1990",
- * "15-6-1990", "15.06.90"). Returns null if the day/month can't be read.
+ * Parse a birthday cell written as month/day/year (e.g. "2/17/1997").
+ * Returns null if the month/day can't be read.
  */
-function parseDayMonth(raw: string): { day: number; month: number } | null {
+function parseMonthDay(raw: string): { day: number; month: number } | null {
   const parts = raw.split(/[^0-9]+/).filter(Boolean);
   if (parts.length < 2) return null;
-  const day = Number(parts[0]);
-  const month = Number(parts[1]);
-  if (!Number.isInteger(day) || !Number.isInteger(month)) return null;
-  if (day < 1 || day > 31 || month < 1 || month > 12) return null;
+  const month = Number(parts[0]);
+  const day = Number(parts[1]);
+  if (month < 1 || month > 12) return null;
+  if (day < 1 || day > DAYS_IN_MONTH[month - 1]) return null;
   return { day, month };
 }
 
 /**
- * Parse a birthday cell written as day-monthName-year (e.g. "17-Feb-1997",
- * "3 March 1990"). Returns null if the day/month can't be read.
- */
-function parseDayMonthName(raw: string): { day: number; month: number } | null {
-  const parts = raw.split(/[^A-Za-z0-9]+/).filter(Boolean);
-  if (parts.length < 2) return null;
-  const day = Number(parts[0]);
-  const month = parseMonthName(parts[1]);
-  if (!Number.isInteger(day) || day < 1 || day > 31) return null;
-  if (month == null) return null;
-  return { day, month };
-}
-
-const MONTH_LOOKUP: Record<string, number> = {
-  january: 1, jan: 1, januari: 1,
-  february: 2, feb: 2, februari: 2,
-  march: 3, mar: 3, maret: 3,
-  april: 4, apr: 4,
-  may: 5, mei: 5,
-  june: 6, jun: 6, juni: 6,
-  july: 7, jul: 7, juli: 7,
-  august: 8, aug: 8, agustus: 8,
-  september: 9, sep: 9, sept: 9,
-  october: 10, oct: 10, oktober: 10,
-  november: 11, nov: 11,
-  december: 12, dec: 12, desember: 12,
-};
-
-/** Parse a month name string ("January", "Mei", "Sep") into a 1-12 number. */
-function parseMonthName(raw: string): number | null {
-  return MONTH_LOOKUP[raw.trim().toLowerCase()] ?? null;
-}
-
-/**
- * Read a sheet's first tab and return {name, raw-birthday} pairs, using the
- * given matcher to locate the birthday column.
+ * Read a sheet's first tab and return {name, raw-birthday} pairs, taking the
+ * birthday from the column whose header is `birthdayColumn`.
  */
 async function readBirthdayRows(
   accessToken: string,
   configured: string,
-  birthdayMatcher: (header: string) => boolean,
+  birthdayColumn: string,
 ): Promise<{ name: string; raw: string; cellGroup: string }[]> {
   const spreadsheetId = extractSpreadsheetId(configured);
   const sheets = google.sheets({ version: "v4", auth: oauthClient(accessToken) });
@@ -291,12 +251,17 @@ async function readBirthdayRows(
   const headers = values[0].map((h) => String(h ?? "").trim());
   const nameIdx = headers.findIndex(looksLikeFullName);
   const preferredNameIdx = headers.findIndex(looksLikePreferredName);
-  const birthdayIdx = headers.findIndex(birthdayMatcher);
+  const birthdayIdx = headers.findIndex(
+    (h) => normalizeHeader(h) === normalizeHeader(birthdayColumn),
+  );
   const cellGroupIdx = headers.findIndex(looksLikeCellGroup);
 
-  if (nameIdx === -1 || birthdayIdx === -1) {
+  if (nameIdx === -1) {
+    throw new Error(`Could not find the name column in sheet ${spreadsheetId}.`);
+  }
+  if (birthdayIdx === -1) {
     throw new Error(
-      `Could not find the name and birthday columns in sheet ${spreadsheetId}.`,
+      `Could not find the "${birthdayColumn}" column in sheet ${spreadsheetId}.`,
     );
   }
 
@@ -315,13 +280,30 @@ async function readBirthdayRows(
   return rows;
 }
 
+/** Everyone in one members sheet whose birthday falls in `month`, sorted by day. */
+async function readSheetBirthdaysForMonth(
+  accessToken: string,
+  configured: string,
+  birthdayColumn: string,
+  month: number,
+): Promise<BirthdayPerson[]> {
+  const rows = await readBirthdayRows(accessToken, configured, birthdayColumn);
+  const people: BirthdayPerson[] = [];
+  for (const { name, raw, cellGroup } of rows) {
+    const parsed = parseMonthDay(raw);
+    if (!parsed || parsed.month !== month) continue;
+    people.push({ name, day: parsed.day, month: parsed.month, raw, cellGroup });
+  }
+  return people.sort((a, b) => (a.day ?? 0) - (b.day ?? 0));
+}
+
 /**
  * Read the member sheets and return everyone whose birthday falls in the given
- * month (1-12), kept as two separate lists:
- *   - newMembers: BIRTHDAY_SHEET_ID_NEW — full date in "Ulang Tahun/ Birthday"
- *     (day/month/year), sorted by day.
- *   - oldMembers: BIRTHDAY_SHEET_ID_OLD — full date in "Birthday" written as
- *     "17-Feb-1997", sorted by day. Optional (legacy, to be removed later).
+ * month (1-12), kept as two separate lists, each sorted by day:
+ *   - newMembers: BIRTHDAY_SHEET_ID_NEW — "Ulang Tahun/ Birthday" column.
+ *   - oldMembers: BIRTHDAY_SHEET_ID_OLD — "Birthday" column. Optional (legacy,
+ *     to be removed later).
+ * Both columns hold month/day/year dates, e.g. "2/17/1997".
  */
 export async function readBirthdaysForMonth(
   accessToken: string,
@@ -335,28 +317,12 @@ export async function readBirthdaysForMonth(
   }
   const oldId = process.env.BIRTHDAY_SHEET_ID_OLD;
 
-  const newMembers: BirthdayPerson[] = [];
-  const oldMembers: BirthdayPerson[] = [];
-
-  // New sheet — full date, day/month/year.
-  const newRows = await readBirthdayRows(accessToken, newId, looksLikeBirthday);
-  for (const { name, raw, cellGroup } of newRows) {
-    const parsed = parseDayMonth(raw);
-    if (!parsed || parsed.month !== month) continue;
-    newMembers.push({ name, day: parsed.day, month: parsed.month, raw, cellGroup });
-  }
-  newMembers.sort((a, b) => (a.day ?? 0) - (b.day ?? 0));
-
-  // Old sheet — full date in "Birthday" (e.g. "17-Feb-1997"). Optional.
-  if (oldId) {
-    const oldRows = await readBirthdayRows(accessToken, oldId, looksLikeBirthdayDate);
-    for (const { name, raw, cellGroup } of oldRows) {
-      const parsed = parseDayMonthName(raw);
-      if (!parsed || parsed.month !== month) continue;
-      oldMembers.push({ name, day: parsed.day, month: parsed.month, raw, cellGroup });
-    }
-    oldMembers.sort((a, b) => (a.day ?? 0) - (b.day ?? 0));
-  }
+  const [newMembers, oldMembers] = await Promise.all([
+    readSheetBirthdaysForMonth(accessToken, newId, NEW_BIRTHDAY_COLUMN, month),
+    oldId
+      ? readSheetBirthdaysForMonth(accessToken, oldId, OLD_BIRTHDAY_COLUMN, month)
+      : Promise.resolve([]),
+  ]);
 
   return { newMembers, oldMembers };
 }

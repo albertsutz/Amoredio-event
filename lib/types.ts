@@ -49,10 +49,9 @@ export interface EventMeta {
   startTime: string;
   endTime: string;
   venue: string;
-  address: string;
+  /** CG (Catholic Group) responsible for organizing the event. */
+  organizingCg: string;
   status: EventStatus;
-  capacity: number | null;
-  contactEmail: string;
   notes: string;
   budget: EventBudget;
   /** ISO timestamp of the last save. */

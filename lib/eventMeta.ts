@@ -19,10 +19,8 @@ export function defaultEventMeta(): EventMeta {
     startTime: "",
     endTime: "",
     venue: "",
-    address: "",
+    organizingCg: "",
     status: "planning",
-    capacity: null,
-    contactEmail: "",
     notes: "",
     budget: { expenses: [] },
     updatedAt: "",
@@ -47,13 +45,6 @@ function isValidDate(value: string): boolean {
 
 function isValidTime(value: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
-}
-
-function parseCapacity(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
-  const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return Math.floor(n);
 }
 
 function parseAmount(value: unknown): number {
@@ -153,10 +144,8 @@ export function normalizeEventMeta(input: unknown): EventMeta {
     startTime: isValidTime(startTime) ? startTime : "",
     endTime: isValidTime(endTime) ? endTime : "",
     venue: cleanText(raw.venue, MAX_SHORT),
-    address: cleanText(raw.address, MAX_SHORT),
+    organizingCg: cleanText(raw.organizingCg, MAX_SHORT),
     status,
-    capacity: parseCapacity(raw.capacity),
-    contactEmail: cleanText(raw.contactEmail, MAX_SHORT),
     notes: cleanText(raw.notes, MAX_LONG),
     budget: normalizeBudget(raw.budget),
     updatedAt: cleanText(raw.updatedAt, 40),

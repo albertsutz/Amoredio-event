@@ -86,7 +86,7 @@ export default async function EventPage({
           </div>
         </div>
 
-        {(dateLine || meta.venue || meta.capacity != null) && (
+        {(dateLine || meta.venue || meta.organizingCg) && (
           <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-slate-100 pt-4 text-sm text-slate-600">
             {dateLine && (
               <span className="inline-flex items-center gap-2">
@@ -94,17 +94,16 @@ export default async function EventPage({
                 {dateLine}
               </span>
             )}
+            {meta.organizingCg && (
+              <span className="inline-flex items-center gap-2">
+                <UsersIcon className="h-4 w-4 text-slate-400" />
+                Organizing CG: {meta.organizingCg}
+              </span>
+            )}
             {meta.venue && (
               <span className="inline-flex items-center gap-2">
                 <MapPinIcon className="h-4 w-4 text-slate-400" />
                 {meta.venue}
-                {meta.address ? `, ${meta.address}` : ""}
-              </span>
-            )}
-            {meta.capacity != null && (
-              <span className="inline-flex items-center gap-2">
-                <UsersIcon className="h-4 w-4 text-slate-400" />
-                Capacity {meta.capacity}
               </span>
             )}
           </div>

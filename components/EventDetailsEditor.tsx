@@ -27,10 +27,8 @@ function editableSnapshot(meta: EventMeta) {
     startTime: meta.startTime,
     endTime: meta.endTime,
     venue: meta.venue,
-    address: meta.address,
+    organizingCg: meta.organizingCg,
     status: meta.status,
-    capacity: meta.capacity,
-    contactEmail: meta.contactEmail,
     notes: meta.notes,
   });
 }
@@ -38,10 +36,11 @@ function editableSnapshot(meta: EventMeta) {
 export default function EventDetailsEditor({ eventId, initialMeta }: Props) {
   const router = useRouter();
   const hasDetails = Boolean(
-    initialMeta.date ||
+      initialMeta.date ||
       initialMeta.venue ||
       initialMeta.description ||
-      initialMeta.notes,
+      initialMeta.notes ||
+      initialMeta.organizingCg,
   );
   const [expanded, setExpanded] = useState(!hasDetails);
   const [meta, setMeta] = useState<EventMeta>(initialMeta);
@@ -72,10 +71,8 @@ export default function EventDetailsEditor({ eventId, initialMeta }: Props) {
           startTime: meta.startTime,
           endTime: meta.endTime,
           venue: meta.venue,
-          address: meta.address,
+          organizingCg: meta.organizingCg,
           status: meta.status,
-          capacity: meta.capacity,
-          contactEmail: meta.contactEmail,
           notes: meta.notes,
         }),
       });
@@ -146,13 +143,12 @@ export default function EventDetailsEditor({ eventId, initialMeta }: Props) {
               <span className="inline-flex items-center gap-1.5">
                 <MapPinIcon className="h-4 w-4 text-slate-400" />
                 {saved.venue}
-                {saved.address ? `, ${saved.address}` : ""}
               </span>
             )}
-            {saved.capacity != null && (
+            {saved.organizingCg && (
               <span className="inline-flex items-center gap-1.5">
                 <UsersIcon className="h-4 w-4 text-slate-400" />
-                Capacity {saved.capacity}
+                Organizing CG: {saved.organizingCg}
               </span>
             )}
           </div>
@@ -161,12 +157,15 @@ export default function EventDetailsEditor({ eventId, initialMeta }: Props) {
               {saved.description}
             </p>
           )}
-          {!dateLabel && !saved.venue && !saved.description && (
-            <p className="text-sm text-slate-400">
-              No event details yet. Add a date, venue, and description so your
-              team knows what this event is about.
-            </p>
-          )}
+          {!dateLabel &&
+            !saved.venue &&
+            !saved.description &&
+            !saved.organizingCg && (
+              <p className="text-sm text-slate-400">
+                No event details yet. Add a date, venue, organizing CG, and
+                description so your team knows what this event is about.
+              </p>
+            )}
         </div>
       )}
 
@@ -256,23 +255,23 @@ export default function EventDetailsEditor({ eventId, initialMeta }: Props) {
             </div>
             <div>
               <label
-                htmlFor="event-address"
+                htmlFor="event-organizing-cg"
                 className="mb-1 block text-xs font-medium text-slate-500"
               >
-                Address
+                Organizing CG
               </label>
               <input
-                id="event-address"
+                id="event-organizing-cg"
                 type="text"
-                value={meta.address}
-                onChange={(e) => update("address", e.target.value)}
-                placeholder="Street, city"
+                value={meta.organizingCg}
+                onChange={(e) => update("organizingCg", e.target.value)}
+                placeholder="e.g. CG 1"
                 className={INPUT_CLASS}
               />
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="event-status"
@@ -292,44 +291,6 @@ export default function EventDetailsEditor({ eventId, initialMeta }: Props) {
                   </option>
                 ))}
               </select>
-            </div>
-            <div>
-              <label
-                htmlFor="event-capacity"
-                className="mb-1 block text-xs font-medium text-slate-500"
-              >
-                Capacity
-              </label>
-              <input
-                id="event-capacity"
-                type="number"
-                min={0}
-                value={meta.capacity ?? ""}
-                onChange={(e) =>
-                  update(
-                    "capacity",
-                    e.target.value === "" ? null : Number(e.target.value),
-                  )
-                }
-                placeholder="Optional"
-                className={INPUT_CLASS}
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="event-contact"
-                className="mb-1 block text-xs font-medium text-slate-500"
-              >
-                Contact email
-              </label>
-              <input
-                id="event-contact"
-                type="email"
-                value={meta.contactEmail}
-                onChange={(e) => update("contactEmail", e.target.value)}
-                placeholder="organizer@example.com"
-                className={INPUT_CLASS}
-              />
             </div>
           </div>
 

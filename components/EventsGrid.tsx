@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import StatusBadge from "./StatusBadge";
-import { CalendarIcon, MapPinIcon, SearchIcon } from "./icons";
+import { CalendarIcon, MapPinIcon, SearchIcon, UsersIcon } from "./icons";
 import { formatEventDate, formatShortDate } from "@/lib/format";
 import {
   EVENT_STATUSES,
@@ -21,7 +21,12 @@ export default function EventsGrid({ events }: { events: EventCardData[] }) {
     return events.filter((event) => {
       if (status !== "all" && event.meta.status !== status) return false;
       if (!q) return true;
-      return [event.name, event.meta.venue, event.meta.description]
+      return [
+        event.name,
+        event.meta.venue,
+        event.meta.description,
+        event.meta.organizingCg,
+      ]
         .join(" ")
         .toLowerCase()
         .includes(q);
@@ -116,6 +121,15 @@ export default function EventsGrid({ events }: { events: EventCardData[] }) {
                         <dd>
                           {eventDate}
                           {event.meta.startTime ? ` · ${event.meta.startTime}` : ""}
+                        </dd>
+                      </div>
+                    )}
+                    {event.meta.organizingCg && (
+                      <div className="flex items-center gap-2">
+                        <dt className="sr-only">Organizing CG</dt>
+                        <UsersIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <dd className="truncate">
+                          CG: {event.meta.organizingCg}
                         </dd>
                       </div>
                     )}

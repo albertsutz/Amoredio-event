@@ -75,9 +75,7 @@ export function buildReminderEmail(
   const time = meta.startTime
     ? `${meta.startTime}${meta.endTime ? ` – ${meta.endTime}` : ""}`
     : "[time]";
-  const location = meta.venue
-    ? `${escapeHtml(meta.venue)}${meta.address ? `, ${escapeHtml(meta.address)}` : ""}`
-    : "[location]";
+  const location = meta.venue ? escapeHtml(meta.venue) : "[location]";
   const description = meta.description
     ? escapeHtml(meta.description)
     : "[describe the event here]";

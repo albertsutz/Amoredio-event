@@ -6,6 +6,11 @@ folder, choose its registration-responses sheet, compose a personalized email
 (reminder or thank-you), and send it to everyone who registered.
 
 - **Reminder** and **thank-you** email templates
+- **Google Forms helper** — pick a Form to get guided steps for creating its
+  response Sheet, then select the Sheet
+- **Event budget** — expense tracking stored in the event's
+  `amoredio-event.json`
+- **Create events** from the app (creates the Drive folder + metadata)
 - Gmail-style rich text editor with **inline images** and **attachments**
 - `{name}` personalization per recipient
 - Sends through the **Gmail API** as your org account (good deliverability)
@@ -43,8 +48,9 @@ In **APIs & Services → Library**, enable all three:
 - **APIs & Services → OAuth consent screen**.
 - User type: **Internal** (if the org uses Google Workspace) or **External**.
 - Fill in the app name and your support email.
-- The app will request these scopes: `drive.readonly`, `spreadsheets.readonly`,
-  `gmail.send`, plus `openid email profile`.
+- The app will request these scopes: `drive` (read/write, used to store event
+  details in each event folder), `spreadsheets.readonly`, `gmail.send`, plus
+  `openid email profile`.
 - If you chose **External**, add your Google account under **Test users**
   (otherwise Google blocks sign-in until the app is verified).
 
@@ -102,7 +108,10 @@ Open <http://localhost:3000>, sign in, and you're ready.
 - Recipients with blank, invalid, or duplicate emails are automatically skipped;
   the count is shown before you send.
 - The app holds **no database**. It reads Drive/Sheets live and sends through
-  Gmail; nothing is stored.
+  Gmail. Event details (date, time, venue, status, capacity, description,
+  notes) are saved as `amoredio-event.json` inside each event's Drive folder.
+  If you were already signed in before Drive write access was added, sign out
+  and sign in again to grant it.
 
 ## Deploying to Vercel
 
@@ -149,6 +158,21 @@ can log in. For wider access either set the consent screen to **Internal** (if
 the org uses Google Workspace), add each person under **Test users**, or submit
 the app for Google verification (needed to publish, because it uses the
 sensitive `gmail.send` / Drive scopes).
+
+## Future features
+
+- **Database integration** — move events, guests, templates, send logs, and
+  app users into Postgres (e.g. Neon + Drizzle) instead of storing everything
+  in Drive JSON. Google Drive/Sheets stays the registration source and Gmail
+  stays the send channel.
+- **Single-folder Google integration + app-level login** — authorize one
+  organization Google account (or a service account shared with only the
+  Events folder) once on the server, then let team members sign in with
+  username/password, magic link, or identity-only Google login. Users no
+  longer need to grant Drive/Sheets/Gmail scopes individually; share the
+  Events folder with a Google Group for opening Drive/Form links. A service
+  account gives strict folder-only Drive access, with the org account used
+  only for `gmail.send`.
 
 ## Tech
 

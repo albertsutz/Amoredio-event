@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { sendRawMessage } from "@/lib/google";
-import { buildRawMessage, personalize } from "@/lib/mime";
+import { buildRawMessage, personalize, personalizeHtml } from "@/lib/mime";
 import type { SendRequest, SendResult } from "@/lib/types";
+
+// Sending runs sequentially per recipient; give the function room to finish.
+export const maxDuration = 60;
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -37,7 +40,7 @@ export async function POST(req: Request) {
         from: from || email,
         to: email,
         subject: personalize(subject, recipient.name),
-        html: personalize(html, recipient.name),
+        html: personalizeHtml(html, recipient.name),
         attachments: attachments ?? [],
       });
       await sendRawMessage(session.accessToken, raw);

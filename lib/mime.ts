@@ -2,10 +2,21 @@ import MailComposer from "nodemailer/lib/mail-composer";
 import type Mail from "nodemailer/lib/mailer";
 import type { SendAttachment } from "./types";
 
-/** Replace {name} tokens (and {{name}}) with a recipient's name, falling back to "there". */
+/** Replace {name} tokens (and {{name}}) in plain text, falling back to "there". */
 export function personalize(template: string, name: string): string {
   const safe = name.trim() || "there";
-  return template.replace(/\{\{?\s*name\s*\}?\}/gi, safe);
+  return template.replace(/\{\{?\s*name\s*\}?\}/gi, () => safe);
+}
+
+/** Replace {name} tokens in HTML, escaping the recipient name first. */
+export function personalizeHtml(template: string, name: string): string {
+  const safe = (name.trim() || "there")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+  return template.replace(/\{\{?\s*name\s*\}?\}/gi, () => safe);
 }
 
 interface InlineImage {

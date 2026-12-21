@@ -16,7 +16,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Amoredio Events",
-  description: "Send reminder and thank-you emails to event participants.",
+  description:
+    "Plan events, email participants, and keep track of member birthdays.",
 };
 
 export default function RootLayout({

@@ -4,12 +4,74 @@ export interface EventFolder {
   modifiedTime?: string;
 }
 
+/** Name of the JSON file stored inside each event's Drive folder. */
+export const EVENT_META_FILENAME = "amoredio-event.json";
+
+export const EVENT_STATUSES = [
+  "draft",
+  "planning",
+  "open",
+  "closed",
+  "completed",
+] as const;
+
+export type EventStatus = (typeof EVENT_STATUSES)[number];
+
+export const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
+  draft: "Draft",
+  planning: "Planning",
+  open: "Registration open",
+  closed: "Registration closed",
+  completed: "Completed",
+};
+
+export interface BudgetExpense {
+  id: string;
+  title: string;
+  /** Optional free-text category, e.g. "Catering". */
+  category: string;
+  amount: number;
+  /** YYYY-MM-DD, empty when not set. */
+  date: string;
+}
+
+export interface EventBudget {
+  expenses: BudgetExpense[];
+}
+
+/** Organizer metadata persisted as amoredio-event.json inside the event folder. */
+export interface EventMeta {
+  version: 1;
+  description: string;
+  /** Local calendar date, YYYY-MM-DD. Empty when not set. */
+  date: string;
+  /** Local wall-clock time, HH:mm. Empty when not set. */
+  startTime: string;
+  endTime: string;
+  venue: string;
+  address: string;
+  status: EventStatus;
+  capacity: number | null;
+  contactEmail: string;
+  notes: string;
+  budget: EventBudget;
+  /** ISO timestamp of the last save. */
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface EventCardData extends EventFolder {
+  meta: EventMeta;
+}
+
 export interface DriveFile {
   id: string;
   name: string;
   mimeType: string;
   /** True for Google Sheets / spreadsheet-like files we can read as responses. */
   isSpreadsheet: boolean;
+  /** True for Google Forms; responses are read via the Forms API. */
+  isForm: boolean;
 }
 
 export interface ResponsesData {

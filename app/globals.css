@@ -5,6 +5,7 @@
   --font-mono: var(--font-geist-mono);
   --color-accent: #e11d48;
   --color-accent-dark: #be123c;
+  --color-accent-soft: #fff1f2;
 }
 
 html {
@@ -14,4 +15,59 @@ html {
 
 body {
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+}
+
+::selection {
+  background: #fecdd3;
+  color: #881337;
+}
+
+/* Match the self-hosted TinyMCE chrome to the app's slate/rose palette. */
+.tox-tinymce {
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+
+.tox .tox-editor-header {
+  border-bottom: 1px solid #e2e8f0;
+  box-shadow: none !important;
+}
+
+.tox .tox-toolbar,
+.tox .tox-toolbar__primary,
+.tox .tox-toolbar-overlord,
+.tox .tox-menubar {
+  background: #f8fafc !important;
+}
+
+.tox .tox-tbtn {
+  border-radius: 6px;
+}
+
+.tox .tox-tbtn:hover {
+  background: #e2e8f0 !important;
+}
+
+.tox .tox-tbtn--enabled,
+.tox .tox .tox-tbtn--enabled:hover {
+  background: #ffe4e6 !important;
+  color: #be123c !important;
+}
+
+.tox .tox-tbtn--enabled svg {
+  fill: #be123c !important;
+}
+
+.tox .tox-edit-area__iframe {
+  background: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

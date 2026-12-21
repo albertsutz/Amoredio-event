@@ -21,18 +21,19 @@ const MAX_INLINE_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
  */
 export default function EmailEditor({ value, onChange }: EmailEditorProps) {
   return (
-    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white focus-within:border-accent">
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
       <Editor
         tinymceScriptSrc="/tinymce/tinymce.min.js"
         licenseKey="gpl"
         value={value}
         onEditorChange={(html) => onChange(html)}
         init={{
-          height: 460,
+          height: 520,
           menubar: false,
           branding: false,
           promotion: false,
           statusbar: false,
+          resize: false,
           placeholder: "Write your message… use {name} to personalize.",
           plugins: [
             "advlist",
@@ -88,7 +89,7 @@ export default function EmailEditor({ value, onChange }: EmailEditorProps) {
             input.click();
           },
           content_style:
-            "body { font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.6; color: #1e293b; } a { color: #e11d48; }",
+            "body { font-family: Arial, Helvetica, sans-serif; font-size: 16px; line-height: 1.7; color: #334155; padding: 8px 6px; } a { color: #e11d48; } p { margin: 0 0 14px; }",
           setup: (editor) => {
             // "{name}" insert button to match the previous personalization helper.
             editor.ui.registry.addButton("mergename", {
@@ -99,6 +100,16 @@ export default function EmailEditor({ value, onChange }: EmailEditorProps) {
           },
         }}
       />
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-3 py-2 text-[11px] text-slate-400">
+        <span>Rich text · inline images supported</span>
+        <span>
+          Tip: use the{" "}
+          <code className="rounded bg-white px-1 font-mono text-[10px] text-accent">
+            {"{name}"}
+          </code>{" "}
+          button in the toolbar
+        </span>
+      </div>
     </div>
   );
 }

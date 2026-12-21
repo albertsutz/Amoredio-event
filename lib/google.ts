@@ -1,6 +1,6 @@
 import { google } from "googleapis";
+import { EVENT_META_FILENAME } from "./types";
 import type {
-  BirthdayPerson,
   DriveFile,
   EventFolder,
   MonthBirthdays,
@@ -9,6 +9,24 @@ import type {
 
 const SPREADSHEET_MIME = "application/vnd.google-apps.spreadsheet";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
+const FORM_MIME = "application/vnd.google-apps.form";
+const SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
+
+/** Template files copied into every newly created event folder. */
+const EVENT_TEMPLATES = [
+  {
+    id: "1JAmXEfFjfQhH6uhqjwqfp83fp7MeZNluLzBPsoKlpzQ",
+    label: "Feedback form",
+  },
+  {
+    id: "1noZbOrQlQ0iY9Ygn9JU0vX8DJE7o2PcWnDXcZsx0a5U",
+    label: "Registration form",
+  },
+  {
+    id: "1dO8LguddwTP-L-vXFq748mZ7vJHPA54t",
+    label: "Pre-event checklist",
+  },
+] as const;
 
 /** Build an OAuth2 client authenticated with the user's access token. */
 function oauthClient(accessToken: string) {
@@ -17,7 +35,7 @@ function oauthClient(accessToken: string) {
   return client;
 }
 
-function driveClient(accessToken: string) {
+export function driveClient(accessToken: string) {
   return google.drive({ version: "v3", auth: oauthClient(accessToken) });
 }
 
@@ -32,7 +50,7 @@ export async function sendRawMessage(accessToken: string, raw: string) {
 }
 
 /** Escape a value for use inside a Drive query string literal. */
-function escapeQuery(value: string) {
+export function escapeQuery(value: string) {
   return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
 
@@ -85,6 +103,79 @@ export async function listEvents(accessToken: string): Promise<EventFolder[]> {
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
+/** Create a new event subfolder inside the Events directory. */
+export async function createEventFolder(
+  accessToken: string,
+  name: string,
+): Promise<EventFolder> {
+  const drive = driveClient(accessToken);
+  const parentId = await resolveEventsFolderId(accessToken);
+  const res = await drive.files.create({
+    requestBody: {
+      name,
+      mimeType: FOLDER_MIME,
+      parents: [parentId],
+    },
+    fields: "id, name, modifiedTime",
+  });
+  return {
+    id: res.data.id!,
+    name: res.data.name ?? name,
+    modifiedTime: res.data.modifiedTime ?? undefined,
+  };
+}
+
+export interface TemplateCopyResult {
+  copied: { label: string; id: string; name: string }[];
+  failed: { label: string; error: string }[];
+}
+
+/**
+ * Copy the standard event templates (feedback form, registration form,
+ * pre-event checklist) into a newly created event folder.
+ */
+export async function copyEventTemplates(
+  accessToken: string,
+  folderId: string,
+): Promise<TemplateCopyResult> {
+  const drive = driveClient(accessToken);
+  const copied: TemplateCopyResult["copied"] = [];
+  const failed: TemplateCopyResult["failed"] = [];
+
+  await Promise.all(
+    EVENT_TEMPLATES.map(async (template) => {
+      try {
+        const meta = await drive.files.get({
+          fileId: template.id,
+          fields: "name",
+          supportsAllDrives: true,
+        });
+        const res = await drive.files.copy({
+          fileId: template.id,
+          requestBody: {
+            name: meta.data.name ?? template.label,
+            parents: [folderId],
+          },
+          fields: "id, name",
+          supportsAllDrives: true,
+        });
+        copied.push({
+          label: template.label,
+          id: res.data.id!,
+          name: res.data.name ?? template.label,
+        });
+      } catch (err) {
+        failed.push({
+          label: template.label,
+          error: err instanceof Error ? err.message : "Copy failed",
+        });
+      }
+    }),
+  );
+
+  return { copied, failed };
+}
+
 /** Fetch the display name of a Drive file/folder by ID. */
 export async function getFileName(
   accessToken: string,
@@ -107,18 +198,32 @@ export async function listEventFiles(
   const drive = driveClient(accessToken);
   const res = await drive.files.list({
     q: `'${escapeQuery(eventId)}' in parents and mimeType != '${FOLDER_MIME}' and trashed = false`,
-    fields: "files(id, name, mimeType)",
+    fields:
+      "files(id, name, mimeType, shortcutDetails(targetId, targetMimeType))",
     orderBy: "name",
     spaces: "drive",
     pageSize: 200,
   });
 
-  return (res.data.files ?? []).map((f) => ({
-    id: f.id!,
-    name: f.name!,
-    mimeType: f.mimeType!,
-    isSpreadsheet: f.mimeType === SPREADSHEET_MIME,
-  }));
+  return (res.data.files ?? [])
+    // Hide the organizer metadata JSON from the responses-file picker.
+    .filter((f) => f.name !== EVENT_META_FILENAME)
+    .map((f) => {
+      const isShortcut = f.mimeType === SHORTCUT_MIME;
+      const targetId = isShortcut
+        ? f.shortcutDetails?.targetId ?? f.id!
+        : f.id!;
+      const mimeType = isShortcut
+        ? f.shortcutDetails?.targetMimeType ?? f.mimeType!
+        : f.mimeType!;
+      return {
+        id: targetId,
+        name: f.name!,
+        mimeType,
+        isSpreadsheet: mimeType === SPREADSHEET_MIME,
+        isForm: mimeType === FORM_MIME,
+      };
+    });
 }
 
 function looksLikeEmail(header: string) {
@@ -179,19 +284,69 @@ function extractSpreadsheetId(urlOrId: string): string {
   return match ? match[1] : urlOrId.trim();
 }
 
-function looksLikeFullName(header: string) {
-  const h = header.trim().toLowerCase();
-  return h.includes("nama lengkap") || h.includes("full name") || looksLikeName(h);
-}
-
-function looksLikePreferredName(header: string) {
-  const h = header.trim().toLowerCase();
-  return h.includes("nama pilihan") || h.includes("preferred name") || h.includes("nickname");
-}
-
 function looksLikeCellGroup(header: string) {
   const h = header.trim().toLowerCase();
   return h === "cg" || h === "cell group" || h.includes("cell group");
+}
+
+function looksLikeFullName(header: string) {
+  const h = normalizeHeader(header);
+  return h.includes("nama lengkap") || h.includes("full name");
+}
+
+function looksLikePreferredName(header: string) {
+  const h = normalizeHeader(header);
+  return (
+    h.includes("nama pilihan") ||
+    h.includes("preferred name") ||
+    h.includes("nickname")
+  );
+}
+
+function looksLikeBirthday(header: string, birthdayColumn: string) {
+  const h = normalizeHeader(header);
+  if (h === normalizeHeader(birthdayColumn)) return true;
+  return h.includes("birthday") || h.includes("ulang tahun");
+}
+
+/**
+ * Prefer an exact header match (so "Birthday" wins over "Birthday Month"),
+ * then fall back to any birthday-like header.
+ */
+function findBirthdayColumn(headers: string[], birthdayColumn: string) {
+  const target = normalizeHeader(birthdayColumn);
+  const exact = headers.findIndex((h) => normalizeHeader(h) === target);
+  if (exact !== -1) return exact;
+  return headers.findIndex((h) => looksLikeBirthday(h, birthdayColumn));
+}
+
+/**
+ * Pick the full-name column: prefer an explicit "Nama Lengkap"/"Full Name"
+ * header, then fall back to any header containing the word "name" that isn't
+ * the preferred-name column.
+ */
+function findNameColumn(headers: string[]) {
+  const explicit = headers.findIndex(looksLikeFullName);
+  if (explicit !== -1) return explicit;
+  return headers.findIndex((header) => {
+    const h = normalizeHeader(header);
+    return /\bname\b/.test(h) && !looksLikePreferredName(header);
+  });
+}
+
+/** Find the row containing both a name column and the birthday column. */
+function findHeaderRow(rows: unknown[][], birthdayColumn: string) {
+  const limit = Math.min(rows.length, 15);
+  for (let i = 0; i < limit; i++) {
+    const headers = rows[i].map((cell) => String(cell ?? "").trim());
+    if (
+      findNameColumn(headers) !== -1 &&
+      findBirthdayColumn(headers, birthdayColumn) !== -1
+    ) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 /**
@@ -213,18 +368,39 @@ const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
  * Returns null if the month/day can't be read.
  */
 function parseMonthDay(raw: string): { day: number; month: number } | null {
-  const parts = raw.split(/[^0-9]+/).filter(Boolean);
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const valid = (month: number, day: number) => {
+    if (!Number.isInteger(month) || month < 1 || month > 12) return null;
+    if (!Number.isInteger(day) || day < 1 || day > DAYS_IN_MONTH[month - 1]) {
+      return null;
+    }
+    return { day, month };
+  };
+
+  // ISO date, e.g. "1997-02-17" or "1997-02-17T00:00:00Z".
+  const iso = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) return valid(Number(iso[2]), Number(iso[3]));
+
+  // Google Sheets date serial (days since 1899-12-30).
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const serial = Number(trimmed);
+    if (serial > 0 && serial < 100000) {
+      const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86400000);
+      return valid(d.getUTCMonth() + 1, d.getUTCDate());
+    }
+  }
+
+  // Month/day/year, e.g. "2/17/1997".
+  const parts = trimmed.split(/[^0-9]+/).filter(Boolean);
   if (parts.length < 2) return null;
-  const month = Number(parts[0]);
-  const day = Number(parts[1]);
-  if (month < 1 || month > 12) return null;
-  if (day < 1 || day > DAYS_IN_MONTH[month - 1]) return null;
-  return { day, month };
+  return valid(Number(parts[0]), Number(parts[1]));
 }
 
 /**
- * Read a sheet's first tab and return {name, raw-birthday} pairs, taking the
- * birthday from the column whose header is `birthdayColumn`.
+ * Find the first tab that has a name column and the birthday column (header
+ * row may be below a title/blank row), then return {name, raw-birthday} pairs.
  */
 async function readBirthdayRows(
   accessToken: string,
@@ -234,81 +410,74 @@ async function readBirthdayRows(
   const spreadsheetId = extractSpreadsheetId(configured);
   const sheets = google.sheets({ version: "v4", auth: oauthClient(accessToken) });
 
-  const meta = await sheets.spreadsheets.get({ spreadsheetId });
-  const firstSheet = meta.data.sheets?.[0]?.properties?.title;
-  if (!firstSheet) throw new Error("Spreadsheet has no sheets.");
-
-  const res = await sheets.spreadsheets.values.get({
+  const meta = await sheets.spreadsheets.get({
     spreadsheetId,
-    range: firstSheet,
-    valueRenderOption: "UNFORMATTED_VALUE",
-    dateTimeRenderOption: "FORMATTED_STRING",
+    fields: "sheets.properties.title",
   });
+  const titles = (meta.data.sheets ?? [])
+    .map((sheet) => sheet.properties?.title)
+    .filter((title): title is string => Boolean(title));
+  if (titles.length === 0) throw new Error("Spreadsheet has no sheets.");
 
-  const values = (res.data.values ?? []) as unknown[][];
-  if (values.length === 0) return [];
+  let seenHeaders: string[] = [];
+  for (const title of titles) {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: `'${title.replace(/'/g, "''")}'`,
+      // FORMATTED_VALUE keeps date cells readable (e.g. "2/17/1997") instead of
+      // returning raw serial numbers; parseMonthDay also handles serials/ISO.
+      valueRenderOption: "FORMATTED_VALUE",
+    });
 
-  const headers = values[0].map((h) => String(h ?? "").trim());
-  const nameIdx = headers.findIndex(looksLikeFullName);
-  const preferredNameIdx = headers.findIndex(looksLikePreferredName);
-  const birthdayIdx = headers.findIndex(
-    (h) => normalizeHeader(h) === normalizeHeader(birthdayColumn),
+    const values = (res.data.values ?? []) as unknown[][];
+    if (values.length === 0) continue;
+
+    const headerRowIdx = findHeaderRow(values, birthdayColumn);
+    if (headerRowIdx === -1) {
+      seenHeaders = values[0].map((cell) => String(cell ?? "").trim());
+      continue;
+    }
+
+    const headers = values[headerRowIdx].map((cell) => String(cell ?? "").trim());
+    const nameIdx = findNameColumn(headers);
+    const preferredNameIdx = headers.findIndex(looksLikePreferredName);
+    const birthdayIdx = findBirthdayColumn(headers, birthdayColumn);
+    const cellGroupIdx = headers.findIndex(looksLikeCellGroup);
+
+    const rows: { name: string; raw: string; cellGroup: string }[] = [];
+    for (const row of values.slice(headerRowIdx + 1)) {
+      const fullName = String(row[nameIdx] ?? "").trim();
+      const preferredName =
+        preferredNameIdx !== -1 ? String(row[preferredNameIdx] ?? "").trim() : "";
+      const name = preferredName || fullName;
+      const raw = String(row[birthdayIdx] ?? "").trim();
+      const cellGroup =
+        cellGroupIdx !== -1 ? String(row[cellGroupIdx] ?? "").trim() : "";
+      if (!name || !raw) continue;
+      rows.push({ name, raw, cellGroup });
+    }
+    return rows;
+  }
+
+  throw new Error(
+    `Could not find a tab with a name column and "${birthdayColumn}" column in sheet ${spreadsheetId}.` +
+      (seenHeaders.length
+        ? ` Columns seen: ${seenHeaders.join(", ")}`
+        : ""),
   );
-  const cellGroupIdx = headers.findIndex(looksLikeCellGroup);
-
-  if (nameIdx === -1) {
-    throw new Error(`Could not find the name column in sheet ${spreadsheetId}.`);
-  }
-  if (birthdayIdx === -1) {
-    throw new Error(
-      `Could not find the "${birthdayColumn}" column in sheet ${spreadsheetId}.`,
-    );
-  }
-
-  const rows: { name: string; raw: string; cellGroup: string }[] = [];
-  for (const row of values.slice(1)) {
-    const fullName = String(row[nameIdx] ?? "").trim();
-    const preferredName =
-      preferredNameIdx !== -1 ? String(row[preferredNameIdx] ?? "").trim() : "";
-    const name = preferredName || fullName;
-    const raw = String(row[birthdayIdx] ?? "").trim();
-    const cellGroup =
-      cellGroupIdx !== -1 ? String(row[cellGroupIdx] ?? "").trim() : "";
-    if (!name || !raw) continue;
-    rows.push({ name, raw, cellGroup });
-  }
-  return rows;
-}
-
-/** Everyone in one members sheet whose birthday falls in `month`, sorted by day. */
-async function readSheetBirthdaysForMonth(
-  accessToken: string,
-  configured: string,
-  birthdayColumn: string,
-  month: number,
-): Promise<BirthdayPerson[]> {
-  const rows = await readBirthdayRows(accessToken, configured, birthdayColumn);
-  const people: BirthdayPerson[] = [];
-  for (const { name, raw, cellGroup } of rows) {
-    const parsed = parseMonthDay(raw);
-    if (!parsed || parsed.month !== month) continue;
-    people.push({ name, day: parsed.day, month: parsed.month, raw, cellGroup });
-  }
-  return people.sort((a, b) => (a.day ?? 0) - (b.day ?? 0));
 }
 
 /**
- * Read the member sheets and return everyone whose birthday falls in the given
- * month (1-12), kept as two separate lists, each sorted by day:
+ * Read the member sheets once and return birthdays for every requested month
+ * (1-12), keyed by month, each with newMembers/oldMembers sorted by day:
  *   - newMembers: BIRTHDAY_SHEET_ID_NEW — "Ulang Tahun/ Birthday" column.
  *   - oldMembers: BIRTHDAY_SHEET_ID_OLD — "Birthday" column. Optional (legacy,
  *     to be removed later).
- * Both columns hold month/day/year dates, e.g. "2/17/1997".
  */
-export async function readBirthdaysForMonth(
+export async function readBirthdaysForMonths(
   accessToken: string,
-  month: number,
-): Promise<MonthBirthdays> {
+  months: number[],
+): Promise<Record<number, MonthBirthdays>> {
   const newId = process.env.BIRTHDAY_SHEET_ID_NEW;
   if (!newId) {
     throw new Error(
@@ -317,12 +486,43 @@ export async function readBirthdaysForMonth(
   }
   const oldId = process.env.BIRTHDAY_SHEET_ID_OLD;
 
-  const [newMembers, oldMembers] = await Promise.all([
-    readSheetBirthdaysForMonth(accessToken, newId, NEW_BIRTHDAY_COLUMN, month),
+  const [newRows, oldRows] = await Promise.all([
+    readBirthdayRows(accessToken, newId, NEW_BIRTHDAY_COLUMN),
     oldId
-      ? readSheetBirthdaysForMonth(accessToken, oldId, OLD_BIRTHDAY_COLUMN, month)
+      ? readBirthdayRows(accessToken, oldId, OLD_BIRTHDAY_COLUMN)
       : Promise.resolve([]),
   ]);
 
-  return { newMembers, oldMembers };
+  const result: Record<number, MonthBirthdays> = {};
+  const wanted = new Set(months);
+  for (const month of months) {
+    result[month] = { newMembers: [], oldMembers: [] };
+  }
+
+  const collect = (
+    rows: { name: string; raw: string; cellGroup: string }[],
+    key: keyof MonthBirthdays,
+  ) => {
+    for (const { name, raw, cellGroup } of rows) {
+      const parsed = parseMonthDay(raw);
+      if (!parsed || !wanted.has(parsed.month)) continue;
+      result[parsed.month][key].push({
+        name,
+        day: parsed.day,
+        month: parsed.month,
+        raw,
+        cellGroup,
+      });
+    }
+  };
+
+  collect(newRows, "newMembers");
+  collect(oldRows, "oldMembers");
+
+  for (const month of months) {
+    result[month].newMembers.sort((a, b) => (a.day ?? 0) - (b.day ?? 0));
+    result[month].oldMembers.sort((a, b) => (a.day ?? 0) - (b.day ?? 0));
+  }
+
+  return result;
 }

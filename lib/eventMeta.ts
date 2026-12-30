@@ -3,6 +3,7 @@ import { isTemporaryExpenseId, TEMPORARY_EXPENSE_PREFIX } from "./receiptConfig"
 import {
   EVENT_META_FILENAME,
   EVENT_STATUSES,
+  MAX_BUDGET_EXPENSES,
   type BudgetExpense,
   type EventBudget,
   type EventMeta,
@@ -68,7 +69,7 @@ function normalizeBudget(input: unknown, persistIds: boolean): EventBudget {
   // Legacy format: EventBudgetItem[] with { label, category, planned, actual }.
   if (Array.isArray(input)) {
     const expenses: BudgetExpense[] = [];
-    for (const [position, raw] of input.slice(0, 200).entries()) {
+    for (const [position, raw] of input.slice(0, MAX_BUDGET_EXPENSES).entries()) {
       const r =
         raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
       const label = cleanText(r.label, 200);
@@ -107,7 +108,7 @@ function normalizeBudget(input: unknown, persistIds: boolean): EventBudget {
 
   const expenses: BudgetExpense[] = [];
   if (Array.isArray(raw.expenses)) {
-    for (const [position, item] of raw.expenses.slice(0, 200).entries()) {
+    for (const [position, item] of raw.expenses.slice(0, MAX_BUDGET_EXPENSES).entries()) {
       const r =
         item && typeof item === "object"
           ? (item as Record<string, unknown>)

@@ -4,6 +4,10 @@
 
 Neon Postgres holds dashboard summaries and receipt records. Drive holds event metadata, budgets, and the original receipt and invoice files in each event's **Reimbursements** folder. Google Sheets remains the registration source. Follow the [setup steps](setup-and-deployment.md#enable-neon-and-receipt-uploads) to enable both features.
 
+Keep `amoredio-event.json` in Drive under the current storage model. It is the source for the full event details, organizer notes, and expenses. The Neon dashboard index is rebuildable and a warm dashboard already avoids reading these files.
+
+Revisit this decision if event editing becomes slow or concurrent budget edits become common. A migration should store event details and expenses in structured Neon tables keyed by Drive folder and expense IDs, so updates can target individual expenses. Verify the backfill and preserve Drive-based access checks before moving writes to Neon. Keep the old JSON as a read-only export and original receipt files in Drive.
+
 Vercel connects new projects to Postgres through Marketplace integrations. Neon has a free plan and offers Postgres in Singapore. Place the Vercel functions and database in the same region where available. Measure the first request after inactivity separately because Neon Free suspends idle compute. [Vercel Postgres integrations](https://vercel.com/docs/postgres) · [Neon Marketplace listing](https://vercel.com/marketplace/neon) · [Neon regions](https://neon.com/docs/introduction/regions) · [Neon plans](https://neon.com/docs/introduction/plans) · [Vercel function regions](https://vercel.com/docs/functions/configuring-functions/region)
 
 ## Reduce Drive calls
@@ -24,7 +28,7 @@ One refresh can publish per account and root at a time. If an organizer edits an
 
 ## Attach receipts in the budget
 
-**Add receipt** sits on each saved expense. The file picker accepts JPEG, PNG, WebP, and PDF. The row shows when the upload is running and offers a retry if it fails. After success, the filename links to the file in Drive. **Open reimbursements folder** links to the event's folder.
+**Add receipt** is available while entering a new expense. The file picker accepts JPEG, PNG, WebP, and PDF. **Save budget & upload** saves the expense to Drive and then uploads the selected receipts. If an upload fails after the budget saves, **Retry receipts** uses the same upload ID without rewriting the budget. Receipts added to already saved expenses upload immediately. After success, the filename links to the file in Drive. **Open reimbursements folder** links to the event's folder.
 
 **Remove** moves the original file to the Drive Bin for organizers whose Google account can trash it. The app retains the upload record so an interrupted retry cannot recreate a removed receipt and a Drive restore can bring back its link.
 

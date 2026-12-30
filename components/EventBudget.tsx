@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { isTemporaryExpenseId } from "@/lib/receiptConfig";
-import ReceiptUpload from "./ReceiptUpload";
+import ReceiptUpload, { uploadBudgetReceipt, type QueuedReceipt } from "./ReceiptUpload";
 import {
   CheckIcon,
   ExternalLinkIcon,
@@ -13,6 +13,7 @@ import {
   XIcon,
 } from "./icons";
 import type { BudgetExpense, EventBudget as EventBudgetData, EventMeta, EventReceipts, ReceiptFile } from "@/lib/types";
+import { MAX_BUDGET_EXPENSES } from "@/lib/types";
 
 interface Props {
   eventId: string;
@@ -28,6 +29,8 @@ const MONEY = new Intl.NumberFormat("en-SG", {
 
 const INPUT = "field-control w-full min-w-0";
 
+type PendingReceipt = QueuedReceipt & { expenseId: string };
+
 function round2(value: number) {
   return Math.round(value * 100) / 100;
 }
@@ -40,15 +43,22 @@ export default function EventBudget({ eventId, initialMeta, receiptAccess }: Pro
   const router = useRouter();
   const [budget, setBudget] = useState<EventBudgetData>(initialMeta.budget);
   const [savedBudget, setSavedBudget] = useState<EventBudgetData>(initialMeta.budget);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<"budget" | "receipts" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState("");
   const [receipts, setReceipts] = useState<EventReceipts | null>(null);
   const [receiptError, setReceiptError] = useState("");
   const [receiptAttempts, setReceiptAttempts] = useState(0);
+  const [queuedReceipts, setQueuedReceipts] = useState<PendingReceipt[]>([]);
 
   const dirty = JSON.stringify(budget) !== JSON.stringify(savedBudget);
   const needsExpenseIds = receiptAccess === "enabled" && savedBudget.expenses.some((expense) => isTemporaryExpenseId(expense.id));
+  const hasBudgetChanges = dirty || needsExpenseIds;
+  const hasQueuedReceipts = queuedReceipts.length > 0;
+  let saveLabel = "Save budget";
+  if (saving === "budget") saveLabel = "Saving budget…";
+  else if (saving === "receipts") saveLabel = "Uploading receipts…";
+  else if (hasQueuedReceipts) saveLabel = hasBudgetChanges ? "Save budget & upload" : "Retry receipts";
   const savedIds = new Set(savedBudget.expenses.map((expense) => expense.id));
   const receiptsByExpense = new Map<string, ReceiptFile[]>();
   for (const receipt of receipts?.receipts ?? []) {
@@ -95,6 +105,7 @@ export default function EventBudget({ eventId, initialMeta, receiptAccess }: Pro
 
   function updateBudget(updater: (prev: EventBudgetData) => EventBudgetData) {
     setBudget(updater);
+    setError(null);
     setSaveMessage("");
   }
 
@@ -134,29 +145,73 @@ export default function EventBudget({ eventId, initialMeta, receiptAccess }: Pro
       ...prev,
       expenses: prev.expenses.filter((expense) => expense.id !== id),
     }));
+    setQueuedReceipts((current) => current.filter((receipt) => receipt.expenseId !== id));
+  }
+
+  function discardQueuedReceipt(id: string) {
+    setQueuedReceipts((current) => current.filter((receipt) => receipt.id !== id));
   }
 
   async function handleSave() {
-    setSaving(true);
     setError(null);
     setSaveMessage("");
+    if (hasBudgetChanges && budget.expenses.some((expense) =>
+      !expense.title.trim() && !(Number.isFinite(expense.amount) && expense.amount > 0) &&
+      queuedReceipts.some((receipt) => receipt.expenseId === expense.id))) {
+      setError("Enter a title or amount for each expense with a receipt before saving.");
+      return;
+    }
+
+    setSaving(hasBudgetChanges ? "budget" : "receipts");
     try {
-      const res = await fetch(`/api/events/${eventId}/meta`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ budget }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save budget");
-      const next = data.meta as EventMeta;
-      setBudget(next.budget);
-      setSavedBudget(next.budget);
-      setSaveMessage(data.indexPending ? "Saved to Drive. The dashboard will catch up after syncing." : "Saved");
-      router.refresh();
+      let pending = queuedReceipts;
+      let indexPending = false;
+      let persistedIds = savedIds;
+      if (hasBudgetChanges) {
+        const upgradedIds = new Map<string, string>();
+        const expenses = budget.expenses.map((expense) => {
+          if (!isTemporaryExpenseId(expense.id)) return expense;
+          const id = newId();
+          upgradedIds.set(expense.id, id);
+          return { ...expense, id };
+        });
+        const res = await fetch(`/api/events/${encodeURIComponent(eventId)}/meta`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ budget: { expenses } }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.meta) throw new Error(data?.error || "Failed to save budget.");
+        const next = data.meta as EventMeta;
+        indexPending = data.indexPending;
+        persistedIds = new Set(next.budget.expenses.map((expense) => expense.id));
+        pending = pending.map((receipt) => ({ ...receipt, expenseId: upgradedIds.get(receipt.expenseId) ?? receipt.expenseId }));
+        setQueuedReceipts(pending);
+        setBudget(next.budget);
+        setSavedBudget(next.budget);
+      }
+
+      if (pending.length > 0) setSaving("receipts");
+      let uploadFailed = false;
+      for (const receipt of pending) {
+        try {
+          if (!persistedIds.has(receipt.expenseId)) throw new Error("The expense could not be saved.");
+          const uploaded = await uploadBudgetReceipt(eventId, receipt.expenseId, receipt);
+          addReceipt(uploaded.receipt, uploaded.folderUrl);
+          discardQueuedReceipt(receipt.id);
+        } catch (failure) {
+          uploadFailed = true;
+          const message = failure instanceof Error ? failure.message : "Could not upload the receipt.";
+          setQueuedReceipts((current) => current.map((item) => item.id === receipt.id ? { ...item, error: message } : item));
+        }
+      }
+      const savedMessage = pending.length > 0 && !uploadFailed ? "Receipts uploaded" : "Budget saved";
+      setSaveMessage(indexPending ? `${savedMessage}. The dashboard will catch up after syncing.` : savedMessage);
+      if (hasBudgetChanges) router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save budget");
+      setError(err instanceof Error ? err.message : "Failed to save budget.");
     } finally {
-      setSaving(false);
+      setSaving(null);
     }
   }
 
@@ -181,23 +236,23 @@ export default function EventBudget({ eventId, initialMeta, receiptAccess }: Pro
           <button
             type="button"
             onClick={handleSave}
-            disabled={(!dirty && !needsExpenseIds) || saving}
+            disabled={(!hasBudgetChanges && !hasQueuedReceipts) || saving !== null}
             className="primary-button"
           >
             {saving && (
               <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
             )}
-            {saving ? "Saving…" : "Save budget"}
+            {saveLabel}
           </button>
         </div>
       </div>
 
-      {error && (
+      {(error || (!saving && queuedReceipts.some((receipt) => receipt.error))) && (
         <p
           role="alert"
           className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
         >
-          {error}
+          {error || "Some receipts still need to upload. Use the budget save button to try again."}
         </p>
       )}
 
@@ -210,7 +265,7 @@ export default function EventBudget({ eventId, initialMeta, receiptAccess }: Pro
           <p>
             {receiptError || (receipts
               ? receipts.canUpload
-                ? "Attach JPEG, PNG, WebP, or PDF receipts up to 4 MB to saved expenses."
+                ? "Attach JPEG, PNG, WebP, or PDF receipts up to 4 MB to expenses."
                 : "You need Google Drive write access to upload receipts."
               : "Loading receipts…")}
           </p>
@@ -259,6 +314,7 @@ export default function EventBudget({ eventId, initialMeta, receiptAccess }: Pro
           <button
             type="button"
             onClick={addExpense}
+            disabled={saving !== null || budget.expenses.length >= MAX_BUDGET_EXPENSES}
             className="secondary-button"
           >
             <PlusIcon className="h-3.5 w-3.5" />
@@ -286,7 +342,7 @@ export default function EventBudget({ eventId, initialMeta, receiptAccess }: Pro
                 key={expense.id}
                 className="rounded-lg border border-line bg-white p-2.5 sm:p-3"
               >
-                <div className="grid grid-cols-2 gap-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.75fr)_minmax(8rem,1fr)_auto]">
+                <fieldset disabled={saving !== null} className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.75fr)_minmax(8rem,1fr)_auto]">
                   <input
                     type="text"
                     value={expense.title}
@@ -344,20 +400,26 @@ export default function EventBudget({ eventId, initialMeta, receiptAccess }: Pro
                   >
                     <XIcon className="h-4 w-4" />
                   </button>
-                </div>
-                {receiptAccess === "enabled" && receipts &&
-                  (savedIds.has(expense.id) && !isTemporaryExpenseId(expense.id) ? (
-                    <ReceiptUpload
-                      eventId={eventId}
-                      expenseId={expense.id}
-                      receipts={receiptsByExpense.get(expense.id) ?? []}
-                      canUpload={receipts.canUpload}
-                      onUpload={addReceipt}
-                      onRemove={removeReceipt}
-                    />
-                  ) : (
-                    <p className="mt-2 text-xs text-muted">Save this expense to add receipts.</p>
-                  ))}
+                </fieldset>
+                {receiptAccess === "enabled" && receipts && (
+                  <ReceiptUpload
+                    eventId={eventId}
+                    expenseId={expense.id}
+                    receipts={receiptsByExpense.get(expense.id) ?? []}
+                    canUpload={receipts.canUpload}
+                    disabled={saving !== null}
+                    queued={queuedReceipts.filter((receipt) => receipt.expenseId === expense.id)}
+                    onQueue={!savedIds.has(expense.id) || isTemporaryExpenseId(expense.id)
+                      ? (receipt) => {
+                        setSaveMessage("");
+                        setQueuedReceipts((current) => [...current, { ...receipt, expenseId: expense.id }]);
+                      }
+                      : undefined}
+                    onDiscard={discardQueuedReceipt}
+                    onUpload={addReceipt}
+                    onRemove={removeReceipt}
+                  />
+                )}
               </li>
             ))}
           </ul>

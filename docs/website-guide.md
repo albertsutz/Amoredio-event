@@ -22,10 +22,11 @@ In **Event budget**, select **Add expense** and enter a title and amount. Catego
 
 ### Attach invoices and receipts
 
-1. Save the expense, then select **Add receipt** on its row. Choose a JPEG, PNG, WebP, or PDF up to 4 MB.
-2. The uploaded filename appears on the expense with a link to open it in Drive. If the upload is interrupted, use **Retry upload** to try again with the same file.
-3. Use **Open reimbursements folder** to see the supporting files for the event. The app creates the folder during new event setup or on the first upload for an older event.
-4. Select **Remove** beside a receipt to move it to the Google Drive Bin. This requires Drive permission to trash that file. Restoring it from the Bin brings the link back when the budget reloads.
+1. Select **Add receipt** on the expense row, then choose a JPEG, PNG, WebP, or PDF up to 4 MB. You can attach a receipt while entering a new expense.
+2. For a new expense, select **Save budget & upload** to save the expense and upload its receipts. A receipt added to an already saved expense uploads immediately.
+3. The uploaded filename links to the file in Drive. If the upload fails, use **Retry receipts** or **Retry upload** to try again with the selected file.
+4. Use **Open reimbursements folder** to see the supporting files for the event. The app creates the folder during new event setup or on the first upload for an older event.
+5. Select **Remove** beside a selected file to discard it before upload or to move an uploaded file to the Google Drive Bin. Moving a file to the Bin requires permission to trash it. Restoring it from the Bin brings the link back when the budget reloads.
 
 Receipt uploads require [Neon setup](setup-and-deployment.md#enable-neon-and-receipt-uploads) and a Google account with write access to the folder. Saving a legacy budget assigns stable expense IDs so it can accept attachments. Removing an expense keeps its supporting files in Drive for reimbursement records.
 

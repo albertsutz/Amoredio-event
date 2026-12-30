@@ -39,6 +39,8 @@ export interface EventBudget {
   expenses: BudgetExpense[];
 }
 
+export const MAX_BUDGET_EXPENSES = 200;
+
 export interface ReceiptFile {
   id: string;
   expenseId: string;

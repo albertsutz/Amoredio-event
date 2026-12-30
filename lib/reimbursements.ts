@@ -10,7 +10,7 @@ import type { EventReceipts, ReceiptFile } from "./types";
 
 const FOLDER_NAME = "Reimbursements";
 const UPLOAD_ID_PROPERTY = "amoredioReceiptUploadId";
-const FILE_FIELDS = "id,name,parents,trashed,appProperties,sha256Checksum,size,mimeType";
+const FILE_FIELDS = "id,name,parents,trashed,appProperties,sha256Checksum,size,mimeType,capabilities(canTrash)";
 const MAX_MULTIPART_BYTES = 4_500_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -137,7 +137,7 @@ export async function listReceipts(
       select upload_id, expense_id, drive_file_id, filename, uploaded_at
       from reimbursement_receipts where event_id = ${event.id} order by created_at
     `,
-    listDriveChildren(drive, folder, "", "id,name,appProperties"),
+    listDriveChildren(drive, folder, "", "id,name,appProperties,capabilities(canTrash)"),
   ]);
   const visible = new Map(files.map((file) => [file.id, file]));
   const receipts = (rows as ReceiptRecord[]).flatMap((row) => {
@@ -148,6 +148,7 @@ export async function listReceipts(
       expenseId: row.expense_id,
       filename: file.name ?? row.filename,
       driveUrl: fileUrl(row.drive_file_id),
+      canRemove: file.capabilities?.canTrash === true,
     }];
   });
   return {
@@ -297,6 +298,39 @@ export async function uploadReceipt(
       expenseId: row.expense_id,
       filename: data.name ?? row.filename,
       driveUrl: fileUrl(row.drive_file_id),
+      canRemove: data.capabilities?.canTrash === true,
     },
   };
+}
+
+/** Trash the Drive original and retain the upload ID for retries and restores. */
+export async function removeReceipt(accessToken: string, event: DriveFolder, id: string) {
+  if (!UUID.test(id)) throw new ReceiptError("Choose a receipt to remove.", 400);
+
+  const receiptId = id.toLowerCase();
+  const sql = database();
+  const [folder, rows] = await Promise.all([
+    receiptFolder(accessToken, event, false),
+    sql`
+      select drive_file_id from reimbursement_receipts
+      where event_id = ${event.id} and upload_id = ${receiptId}
+    `,
+  ]);
+  const fileId = rows[0]?.drive_file_id as string | undefined;
+  if (!folder || !fileId) throw new ReceiptError("This receipt is unavailable.", 404);
+
+  const drive = driveClient(accessToken);
+  const { data } = await drive.files.get({
+    fileId,
+    fields: "parents,trashed,appProperties,capabilities(canTrash)",
+    supportsAllDrives: true,
+  });
+  if (!data.parents?.includes(folder.id) || data.appProperties?.[UPLOAD_ID_PROPERTY] !== receiptId) {
+    throw new ReceiptError("This receipt is unavailable in the event folder.", 404);
+  }
+  if (data.trashed) return;
+  if (data.capabilities?.canTrash !== true) {
+    throw new ReceiptError("Your Google account cannot remove this receipt.", 403);
+  }
+  await drive.files.update({ fileId, supportsAllDrives: true, requestBody: { trashed: true } });
 }

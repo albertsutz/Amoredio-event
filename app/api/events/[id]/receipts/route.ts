@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { databaseConfigured } from "@/lib/db";
 import { DriveFolderError, driveStatus, getDriveFolder, resolveEventsFolderId } from "@/lib/google";
-import { listReceipts, parseReceiptUpload, ReceiptError, uploadReceipt } from "@/lib/reimbursements";
+import { listReceipts, parseReceiptUpload, ReceiptError, removeReceipt, uploadReceipt } from "@/lib/reimbursements";
 
 export const maxDuration = 30;
 const privateHeaders = { "Cache-Control": "private, no-store" };
@@ -58,6 +58,20 @@ export async function POST(request: Request, { params }: Context) {
     const event = await authorizedEvent(accessToken, id);
     const uploaded = await uploadReceipt(accessToken, accountId, event, input);
     return NextResponse.json(uploaded, { status: 201, headers: privateHeaders });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function DELETE(request: Request, { params }: Context) {
+  try {
+    const { accessToken } = await organizer();
+    const { id } = await params;
+    const receiptId = new URL(request.url).searchParams.get("receiptId");
+    if (!receiptId) throw new ReceiptError("Choose a receipt to remove.", 400);
+    const event = await authorizedEvent(accessToken, id);
+    await removeReceipt(accessToken, event, receiptId);
+    return new NextResponse(null, { status: 204, headers: privateHeaders });
   } catch (error) {
     return errorResponse(error);
   }

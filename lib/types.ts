@@ -44,6 +44,7 @@ export interface ReceiptFile {
   expenseId: string;
   filename: string;
   driveUrl: string;
+  canRemove: boolean;
 }
 
 export interface EventReceipts {

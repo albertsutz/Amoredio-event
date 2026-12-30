@@ -2,16 +2,20 @@ import "server-only";
 
 import { after } from "next/server";
 import { database, databaseConfigured } from "./db";
-import { readEventMetas } from "./eventMeta";
-import { DriveFolderError, driveStatus, listEvents, resolveEventsFolderId } from "./google";
+import { defaultEventMeta, downloadEventMeta, listEventMetaSources } from "./eventMeta";
+import { DriveFolderError, driveStatus, listEvents } from "./google";
 import type { EventCardData, EventFolder, EventMeta } from "./types";
 
 const REFRESH_AGE_MS = 10 * 60 * 1000;
 const MAX_SNAPSHOT_AGE_MS = 30 * 60 * 1000;
 
 type IndexScope = { accountId: string; key: string };
+type IndexedEvent = EventCardData & {
+  source?: { id: string; version: string };
+};
 type IndexRow = {
-  events: EventCardData[] | null;
+  root_id: string | null;
+  events: IndexedEvent[] | null;
   synced_at: Date | string | null;
   sync_failed: boolean;
 };
@@ -25,7 +29,7 @@ function indexScope(accountId?: string): IndexScope | null {
   return { accountId, key };
 }
 
-function eventSummary(event: EventFolder, meta: EventMeta): EventCardData {
+function eventSummary(event: EventFolder, meta: EventCardData["meta"]): EventCardData {
   const { date, startTime, description, venue, organizingCg, status, updatedAt } = meta;
   return {
     id: event.id,
@@ -35,16 +39,48 @@ function eventSummary(event: EventFolder, meta: EventMeta): EventCardData {
   };
 }
 
-async function liveEvents(accessToken: string, rootId?: string): Promise<EventCardData[]> {
-  const events = await listEvents(accessToken, rootId);
-  const metas = await readEventMetas(accessToken, events.map((event) => event.id), !!rootId);
-  return events.map((event) => eventSummary(event, metas.get(event.id)!));
+async function readDriveEvents(
+  accessToken: string,
+  previous?: Pick<IndexRow, "root_id" | "events">,
+) {
+  const { parent, events } = await listEvents(accessToken);
+  const sources = await listEventMetaSources(accessToken, events.map(({ id }) => id), parent.driveId);
+  const cached = new Map((previous?.root_id === parent.id ? previous.events ?? [] : [])
+    .map((event) => [event.id, event]));
+  const cards: IndexedEvent[] = [];
+
+  const downloadConcurrency = 8;
+  for (let offset = 0; offset < events.length; offset += downloadConcurrency) {
+    const batch = events.slice(offset, offset + downloadConcurrency);
+    const summaries = await Promise.all(batch.map(async (event): Promise<IndexedEvent> => {
+      const source = sources.get(event.id);
+      if (!source) return eventSummary(event, defaultEventMeta());
+
+      const indexed = cached.get(event.id);
+      const version = source.version && source.canDownload
+        ? { id: source.id, version: source.version }
+        : undefined;
+      if (version && indexed?.source?.id === version.id && indexed.source.version === version.version) {
+        return { ...eventSummary(event, indexed.meta), source: version };
+      }
+
+      try {
+        const meta = await downloadEventMeta(accessToken, source.id);
+        return { ...eventSummary(event, meta), source: version };
+      } catch (error) {
+        if (previous) throw error;
+        return eventSummary(event, defaultEventMeta());
+      }
+    }));
+    cards.push(...summaries);
+  }
+  return { rootId: parent.id, cards };
 }
 
 async function readIndex(scope: IndexScope): Promise<IndexRow | undefined> {
   const sql = database();
   const rows = await sql`
-    select events, synced_at, retry_after is not null as sync_failed
+    select root_id, events, synced_at, retry_after is not null as sync_failed
     from event_dashboard_index
     where account_id = ${scope.accountId} and scope_key = ${scope.key}
   `;
@@ -62,15 +98,13 @@ async function refreshIndex(scope: IndexScope, accessToken: string, force = fals
       where (event_dashboard_index.refresh_until is null or event_dashboard_index.refresh_until <= now())
         and (${force} or event_dashboard_index.retry_after is null or event_dashboard_index.retry_after <= now())
         and (${force} or event_dashboard_index.synced_at is null or event_dashboard_index.synced_at <= now() - interval '10 minutes')
-    returning refresh_id
+    returning root_id, events
   `;
   if (!claimed.length) return null;
 
-  let rootId: string;
-  let events: EventCardData[];
+  let scan: Awaited<ReturnType<typeof readDriveEvents>>;
   try {
-    rootId = await resolveEventsFolderId(accessToken);
-    events = await liveEvents(accessToken, rootId);
+    scan = await readDriveEvents(accessToken, claimed[0] as Pick<IndexRow, "root_id" | "events">);
   } catch (error) {
     const lostAccess = error instanceof DriveFolderError ||
       [401, 403, 404].includes(driveStatus(error) ?? 0);
@@ -86,10 +120,10 @@ async function refreshIndex(scope: IndexScope, accessToken: string, force = fals
 
   const published = await sql`
     update event_dashboard_index
-    set root_id = ${rootId}, events = ${JSON.stringify(events)}::jsonb, synced_at = now(),
+    set root_id = ${scan.rootId}, events = ${JSON.stringify(scan.cards)}::jsonb, synced_at = now(),
         refresh_id = null, refresh_until = null, retry_after = null
     where account_id = ${scope.accountId} and scope_key = ${scope.key} and refresh_id = ${refreshId}
-    returning events, synced_at, false as sync_failed
+    returning root_id, events, synced_at, false as sync_failed
   `;
   return (published[0] as IndexRow | undefined) ?? null;
 }
@@ -110,7 +144,9 @@ type DashboardData = {
 
 function indexedDashboard(snapshot: IndexRow): DashboardData {
   return {
-    cards: [...(snapshot.events ?? [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
+    cards: (snapshot.events ?? [])
+      .map((event) => eventSummary(event, event.meta))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
     indexed: true,
     syncedAt: snapshot.synced_at ? new Date(snapshot.synced_at).toISOString() : undefined,
     notice: snapshot.sync_failed ? "Drive refresh failed. Showing the last successful sync." : undefined,
@@ -119,12 +155,12 @@ function indexedDashboard(snapshot: IndexRow): DashboardData {
 
 export async function loadDashboard(accessToken: string, accountId?: string): Promise<DashboardData> {
   const scope = indexScope(accountId);
-  if (!scope) return { cards: await liveEvents(accessToken), indexed: false };
+  if (!scope) return { cards: (await readDriveEvents(accessToken)).cards, indexed: false };
 
   const snapshot = await readIndex(scope).catch(() => null);
   if (snapshot === null) {
     return {
-      cards: await liveEvents(accessToken),
+      cards: (await readDriveEvents(accessToken)).cards,
       indexed: true,
       notice: "The event index is unavailable. Showing events directly from Drive.",
     };
@@ -156,7 +192,7 @@ export async function loadDashboard(accessToken: string, accountId?: string): Pr
   }
   if (current?.sync_failed) {
     return {
-      cards: await liveEvents(accessToken),
+      cards: (await readDriveEvents(accessToken)).cards,
       indexed: true,
       notice: "The event index is waiting to retry. Showing events directly from Drive.",
     };

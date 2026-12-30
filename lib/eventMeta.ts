@@ -1,4 +1,4 @@
-import { driveClient, escapeQuery } from "./google";
+import { driveClient, escapeQuery, listDriveFiles } from "./google";
 import { isTemporaryExpenseId, TEMPORARY_EXPENSE_PREFIX } from "./receiptConfig";
 import {
   EVENT_META_FILENAME,
@@ -163,19 +163,51 @@ async function findMetaFileId(
   accessToken: string,
   folderId: string,
 ): Promise<string | null> {
-  const drive = driveClient(accessToken);
-  const res = await drive.files.list({
-    q: `'${escapeQuery(folderId)}' in parents and name = '${EVENT_META_FILENAME}' and trashed = false`,
-    fields: "files(id)",
-    spaces: "drive",
-    supportsAllDrives: true,
-    includeItemsFromAllDrives: true,
-    pageSize: 1,
-  });
-  return res.data.files?.[0]?.id ?? null;
+  const sources = await listEventMetaSources(accessToken, [folderId]);
+  return sources.get(folderId)?.id ?? null;
 }
 
-async function downloadMeta(
+export interface EventMetaSource {
+  id: string;
+  version?: string;
+  canDownload: boolean;
+}
+
+/** Match metadata to event folders with bounded, paginated Drive queries. */
+export async function listEventMetaSources(
+  accessToken: string,
+  folderIds: string[],
+  driveId?: string | null,
+): Promise<Map<string, EventMetaSource>> {
+  const drive = driveClient(accessToken);
+  const sources = new Map<string, EventMetaSource>();
+  const batchSize = 40;
+  for (let offset = 0; offset < folderIds.length; offset += batchSize) {
+    const folderBatch = folderIds.slice(offset, offset + batchSize);
+    const parents = new Set(folderBatch);
+    const matches = folderBatch.map((id) => `'${escapeQuery(id)}' in parents`).join(" or ");
+    const files = await listDriveFiles(drive, {
+      q: `name = '${EVENT_META_FILENAME}' and trashed = false and (${matches})`,
+      fields: "id,parents,version,capabilities(canDownload)",
+      driveId,
+      orderBy: "createdTime",
+    });
+    for (const file of files) {
+      if (!file.id) continue;
+      for (const folderId of file.parents ?? []) {
+        if (!parents.has(folderId) || sources.has(folderId)) continue;
+        sources.set(folderId, {
+          id: file.id,
+          version: file.version ?? undefined,
+          canDownload: file.capabilities?.canDownload === true,
+        });
+      }
+    }
+  }
+  return sources;
+}
+
+export async function downloadEventMeta(
   accessToken: string,
   fileId: string,
 ): Promise<EventMeta> {
@@ -184,7 +216,7 @@ async function downloadMeta(
     { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" },
   );
   if (!res.ok) {
-    throw new Error(`Failed to read event metadata (${res.status})`);
+    throw Object.assign(new Error(`Failed to read event metadata (${res.status})`), { code: res.status });
   }
   return normalizeEventMeta(await res.json());
 }
@@ -196,32 +228,7 @@ export async function readEventMeta(
 ): Promise<EventMeta> {
   const fileId = await findMetaFileId(accessToken, folderId);
   if (!fileId) return defaultEventMeta();
-  return downloadMeta(accessToken, fileId);
-}
-
-/** Read metadata for many event folders with bounded concurrency. */
-export async function readEventMetas(
-  accessToken: string,
-  folderIds: string[],
-  strict = false,
-): Promise<Map<string, EventMeta>> {
-  const result = new Map<string, EventMeta>();
-  const chunkSize = 8;
-  for (let i = 0; i < folderIds.length; i += chunkSize) {
-    const chunk = folderIds.slice(i, i + chunkSize);
-    const entries = await Promise.all(
-      chunk.map(async (id) => {
-        try {
-          return [id, await readEventMeta(accessToken, id)] as const;
-        } catch (error) {
-          if (strict) throw error;
-          return [id, defaultEventMeta()] as const;
-        }
-      }),
-    );
-    for (const [id, meta] of entries) result.set(id, meta);
-  }
-  return result;
+  return downloadEventMeta(accessToken, fileId);
 }
 
 /**
@@ -238,7 +245,7 @@ export async function writeEventMeta(
   const drive = driveClient(accessToken);
   const fileId = await findMetaFileId(accessToken, folderId);
   const existing = fileId
-    ? await downloadMeta(accessToken, fileId)
+    ? await downloadEventMeta(accessToken, fileId)
     : defaultEventMeta();
   const patch =
     input && typeof input === "object"

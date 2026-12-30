@@ -86,6 +86,13 @@ export default function EventBudget({ eventId, initialMeta, receiptAccess }: Pro
     }));
   }
 
+  function removeReceipt(receiptId: string) {
+    setReceipts((current) => current && ({
+      ...current,
+      receipts: current.receipts.filter((receipt) => receipt.id !== receiptId),
+    }));
+  }
+
   function updateBudget(updater: (prev: EventBudgetData) => EventBudgetData) {
     setBudget(updater);
     setSaveMessage("");
@@ -346,6 +353,7 @@ export default function EventBudget({ eventId, initialMeta, receiptAccess }: Pro
                       receipts={receiptsByExpense.get(expense.id) ?? []}
                       canUpload={receipts.canUpload}
                       onUpload={addReceipt}
+                      onRemove={removeReceipt}
                     />
                   ) : (
                     <p className="mt-2 text-xs text-muted">Save this expense to add receipts.</p>

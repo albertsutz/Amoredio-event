@@ -8,7 +8,7 @@ Vercel connects new projects to Postgres through Marketplace integrations. Neon 
 
 ## Reduce Drive calls
 
-The original [Events dashboard](../app/page.tsx) listed the folders, then waited while [the metadata reader](../lib/eventMeta.ts) looked up and downloaded each event's JSON in groups of eight. With a configured root ID and metadata files on all 50 events, that was about **101 Drive calls** for a full list render. The index replaces that work with one Postgres query for a warm dashboard. Production latency still needs measurement.
+The original [Events dashboard](../app/page.tsx) looked up and downloaded each event's JSON separately. A warm dashboard now uses one Postgres query. When refreshing, [the metadata reader](../lib/eventMeta.ts) finds files in batches of up to 40 event folders. It reuses summaries when the same file ID and Drive version are still visible to the organizer with download permission. For 21 events under a configured root ID and an unchanged index, a refresh makes three Drive calls when the results fit on single pages. New or changed metadata files add one download each.
 
 | Action | Data path |
 | --- | --- |
@@ -25,6 +25,8 @@ One refresh can publish per account and root at a time. If an organizer edits an
 ## Attach receipts in the budget
 
 **Add receipt** sits on each saved expense. The file picker accepts JPEG, PNG, WebP, and PDF. The row shows when the upload is running and offers a retry if it fails. After success, the filename links to the file in Drive. **Open reimbursements folder** links to the event's folder.
+
+**Remove** moves the original file to the Drive Bin for organizers whose Google account can trash it. The app retains the upload record so an interrupted retry cannot recreate a removed receipt and a Drive restore can bring back its link.
 
 The Drive layout stays predictable.
 

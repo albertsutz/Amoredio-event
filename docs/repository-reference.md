@@ -45,6 +45,7 @@ These routes serve the app's own UI. Except for the Auth.js handler, they requir
 | `PUT /api/events/[id]/meta` | Drive folder ID and JSON with metadata fields to update | `{ meta }` containing the normalized, saved record |
 | `GET /api/events/[id]/receipts` | Drive event folder ID and Neon-enabled session | `{ folderUrl, canUpload, receipts }` scoped by current Drive access |
 | `POST /api/events/[id]/receipts` | Multipart `file`, `expenseId`, and a client-generated UUID `uploadId` | `201` with `{ folderUrl, receipt }`. Retry with the same UUID and file. |
+| `DELETE /api/events/[id]/receipts?receiptId=<id>` | Event folder ID and the receipt's upload UUID | `204` after the Drive file is in the Bin. The acting Google account must have Drive trash permission. |
 | `GET /api/responses?fileId=<id>` | Google spreadsheet ID | `{ headers, rows, detected }`. Reads the first tab and uses its first row as headers. |
 | `POST /api/send` | JSON `{ recipients, subject, html, attachments }`. Each recipient has `name` and `email`. Each attachment has `filename`, `contentType`, and `base64`. | `{ sent, failed }`. Each failure contains an `email` and an `error`. |
 

@@ -13,7 +13,7 @@ export default function MainNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="flex items-center gap-1 rounded-xl bg-slate-100/80 p-1">
+    <nav aria-label="Main navigation" className="flex items-center gap-1.5 py-1.5 sm:gap-2.5 sm:py-0">
       {LINKS.map((link) => {
         const active =
           link.href === "/"
@@ -25,10 +25,10 @@ export default function MainNav() {
             key={link.href}
             href={link.href}
             aria-current={active ? "page" : undefined}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:px-3 ${
+            className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-3.5 ${
               active
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-500 hover:text-slate-900"
+                ? "bg-accent-soft text-accent-dark"
+                : "text-muted hover:bg-canvas hover:text-ink"
             }`}
           >
             <Icon className="h-4 w-4" />

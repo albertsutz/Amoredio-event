@@ -52,6 +52,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async jwt({ token, account }) {
       // Initial sign-in: persist the tokens from Google.
       if (account) {
+        token.googleAccountId = account.providerAccountId;
         token.accessToken = account.access_token;
         token.refreshToken = account.refresh_token;
         token.expiresAt = account.expires_at;
@@ -64,7 +65,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
 
       // Expired: refresh.
-      if (!token.refreshToken) return token;
+      if (!token.refreshToken) {
+        if (!token.expiresAt || Date.now() >= token.expiresAt * 1000) {
+          token.error = "RefreshAccessTokenError";
+        }
+        return token;
+      }
       try {
         const refreshed = await refreshAccessToken(token.refreshToken);
         token.accessToken = refreshed.accessToken;
@@ -78,6 +84,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return token;
     },
     async session({ session, token }) {
+      session.googleAccountId = token.googleAccountId;
       session.accessToken = token.accessToken;
       session.error = token.error;
       return session;

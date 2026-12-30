@@ -39,6 +39,19 @@ export interface EventBudget {
   expenses: BudgetExpense[];
 }
 
+export interface ReceiptFile {
+  id: string;
+  expenseId: string;
+  filename: string;
+  driveUrl: string;
+}
+
+export interface EventReceipts {
+  folderUrl: string | null;
+  canUpload: boolean;
+  receipts: ReceiptFile[];
+}
+
 /** Organizer metadata persisted as amoredio-event.json inside the event folder. */
 export interface EventMeta {
   version: 1;
@@ -60,7 +73,7 @@ export interface EventMeta {
 }
 
 export interface EventCardData extends EventFolder {
-  meta: EventMeta;
+  meta: Pick<EventMeta, "date" | "startTime" | "description" | "venue" | "organizingCg" | "status" | "updatedAt">;
 }
 
 export interface DriveFile {

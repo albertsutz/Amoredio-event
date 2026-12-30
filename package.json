@@ -10,6 +10,7 @@
     "postinstall": "rm -rf public/tinymce && cp -r node_modules/tinymce public/tinymce"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "@tinymce/tinymce-react": "^6.3.0",
     "googleapis": "^173.0.0",
     "next": "16.2.9",

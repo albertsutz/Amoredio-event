@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import Modal from "./Modal";
 import { PlusIcon, XIcon } from "./icons";
 
 export default function NewEventButton() {
@@ -11,17 +12,9 @@ export default function NewEventButton() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !creating) setOpen(false);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, creating]);
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (creating) return;
     const trimmed = name.trim();
     if (!trimmed) {
       setError("Give your event a name.");
@@ -40,14 +33,13 @@ export default function NewEventButton() {
       setOpen(false);
       setName("");
       const failed = Array.isArray(data.failed) ? data.failed : [];
-      const warning =
-        failed.length > 0
-          ? `?warning=${encodeURIComponent(
-              `Some templates could not be copied: ${failed
-                .map((f: { label: string }) => f.label)
-                .join(", ")}.`,
-            )}`
-          : "";
+      const warnings: string[] = [];
+      if (failed.length) {
+        warnings.push(`Some templates could not be copied (${failed.map((f: { label: string }) => f.label).join(", ")}).`);
+      }
+      if (data.receiptFolderPending) warnings.push("The first receipt upload can finish setting up the Reimbursements folder.");
+      if (data.indexPending) warnings.push("The event was saved to Drive. Refresh the dashboard to sync it.");
+      const warning = warnings.length ? `?warning=${encodeURIComponent(warnings.join(" "))}` : "";
       router.push(`/events/${data.event.id}${warning}`);
       router.refresh();
     } catch (err) {
@@ -60,40 +52,32 @@ export default function NewEventButton() {
   return (
     <>
       <button
+        type="button"
         onClick={() => {
           setOpen(true);
           setError(null);
         }}
-        className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-accent/20 transition hover:bg-accent-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2"
+        className="secondary-button min-h-11 focus-visible:outline-white"
       >
-        <PlusIcon className="h-4 w-4" />
+        <PlusIcon className="size-4" />
         New event
       </button>
 
       {open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !creating) setOpen(false);
-          }}
+        <Modal
+          labelledBy="new-event-title"
+          onDismiss={() => setOpen(false)}
+          dismissible={!creating}
+          className="max-w-md"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="new-event-title"
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
-          >
+          <div className="p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2
-                  id="new-event-title"
-                  className="text-lg font-semibold tracking-tight text-slate-900"
-                >
+                <h2 id="new-event-title" className="font-display text-2xl tracking-tight">
                   Create a new event
                 </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Creates a folder in your Drive Events folder and stores event
-                  details there.
+                <p className="mt-1 text-sm text-muted">
+                  Creates an event folder in Google Drive.
                 </p>
               </div>
               <button
@@ -101,64 +85,48 @@ export default function NewEventButton() {
                 onClick={() => setOpen(false)}
                 disabled={creating}
                 aria-label="Close"
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                className="secondary-button size-10 shrink-0 p-0"
               >
-                <XIcon className="h-4 w-4" />
+                <XIcon className="size-4" />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
               <div>
-                <label
-                  htmlFor="new-event-name"
-                  className="mb-1 block text-xs font-medium text-slate-500"
-                >
+                <label htmlFor="new-event-name" className="mb-1.5 block text-sm font-medium">
                   Event name
                 </label>
                 <input
                   id="new-event-name"
                   type="text"
-                  autoFocus
+                  data-initial-focus
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Youth Night — March"
                   maxLength={120}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-accent focus:ring-2 focus:ring-accent/20"
+                  placeholder="e.g. Youth Fellowship Night"
+                  className="field-control w-full"
                 />
               </div>
-
-              {error && (
-                <p
-                  role="alert"
-                  className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
-                >
-                  {error}
-                </p>
-              )}
-
-              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+              {error && <p role="alert" className="page-error">{error}</p>}
+              <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
                   disabled={creating}
-                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                  className="secondary-button"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-accent/20 transition hover:bg-accent-dark disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2"
-                >
+                <button type="submit" disabled={creating} className="primary-button">
                   {creating && (
-                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                    <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
                   )}
                   {creating ? "Creating…" : "Create event"}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </>
   );

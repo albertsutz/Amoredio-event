@@ -8,7 +8,7 @@ import type {
 } from "./types";
 
 const SPREADSHEET_MIME = "application/vnd.google-apps.spreadsheet";
-const FOLDER_MIME = "application/vnd.google-apps.folder";
+export const FOLDER_MIME = "application/vnd.google-apps.folder";
 const FORM_MIME = "application/vnd.google-apps.form";
 const SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
 
@@ -58,7 +58,7 @@ export function escapeQuery(value: string) {
  * Resolve the Drive folder ID for the "Events" directory.
  * Prefers EVENTS_FOLDER_ID; otherwise searches by name (EVENTS_FOLDER_NAME, default "Events").
  */
-async function resolveEventsFolderId(accessToken: string): Promise<string> {
+export async function resolveEventsFolderId(accessToken: string): Promise<string> {
   if (process.env.EVENTS_FOLDER_ID) return process.env.EVENTS_FOLDER_ID;
 
   const drive = driveClient(accessToken);
@@ -67,39 +67,100 @@ async function resolveEventsFolderId(accessToken: string): Promise<string> {
     q: `name = '${escapeQuery(name)}' and mimeType = '${FOLDER_MIME}' and trashed = false`,
     fields: "files(id, name)",
     spaces: "drive",
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
     pageSize: 10,
   });
 
   const folder = res.data.files?.[0];
   if (!folder?.id) {
-    throw new Error(
+    throw new DriveFolderError(
       `Could not find a Drive folder named "${name}". Create it or set EVENTS_FOLDER_ID.`,
+      404,
     );
   }
   return folder.id;
 }
 
-/** List the event subfolders inside the Events directory, newest first. */
-export async function listEvents(accessToken: string): Promise<EventFolder[]> {
+export class DriveFolderError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+export function driveStatus(error: unknown): number | undefined {
+  const { response, code } = (error ?? {}) as { code?: number | string; response?: { status?: number } };
+  return response?.status ?? (typeof code === "number" ? code : undefined);
+}
+
+export async function getDriveFolder(accessToken: string, id: string, parentId?: string) {
   const drive = driveClient(accessToken);
-  const parentId = await resolveEventsFolderId(accessToken);
+  try {
+    const { data } = await drive.files.get({
+      fileId: id,
+      fields: "id,name,mimeType,parents,trashed,driveId,modifiedTime,capabilities(canAddChildren,canListChildren)",
+      supportsAllDrives: true,
+    });
+    if (
+      !data.id ||
+      data.trashed ||
+      data.mimeType !== FOLDER_MIME ||
+      (parentId && !data.parents?.includes(parentId))
+    ) {
+      throw new DriveFolderError("This folder is outside the configured Google Drive location or is unavailable.", 404);
+    }
+    return { ...data, id: data.id, name: data.name ?? "Event" };
+  } catch (error) {
+    const status = driveStatus(error);
+    if (status === 401 || status === 403 || status === 404) {
+      throw new DriveFolderError("Google Drive could not open this folder with your account.", status);
+    }
+    throw error;
+  }
+}
 
-  const res = await drive.files.list({
-    q: `'${parentId}' in parents and mimeType = '${FOLDER_MIME}' and trashed = false`,
-    fields: "files(id, name, modifiedTime)",
-    orderBy: "name",
-    spaces: "drive",
-    pageSize: 200,
-  });
+/** List direct children, including those on shared drives. */
+export async function listDriveChildren(
+  drive: ReturnType<typeof driveClient>,
+  parent: { id: string; driveId?: string | null },
+  filter: string,
+  fields: string,
+) {
+  const files = [];
+  let pageToken: string | undefined;
+  do {
+    const page = await drive.files.list({
+      q: `'${escapeQuery(parent.id)}' in parents and trashed = false${filter ? ` and ${filter}` : ""}`,
+      fields: `nextPageToken,incompleteSearch,files(${fields})`,
+      spaces: "drive",
+      corpora: parent.driveId ? "drive" : "user",
+      driveId: parent.driveId ?? undefined,
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+      pageSize: 200,
+      pageToken,
+    });
+    if (page.data.incompleteSearch) throw new Error("Google Drive returned an incomplete folder listing.");
+    files.push(...(page.data.files ?? []));
+    pageToken = page.data.nextPageToken ?? undefined;
+  } while (pageToken);
+  return files;
+}
 
-  return (res.data.files ?? [])
-    .map((f) => ({
-      id: f.id!,
-      name: f.name!,
+/** List the event subfolders inside the Events directory, sorted by name. */
+export async function listEvents(accessToken: string, rootId?: string): Promise<EventFolder[]> {
+  const parent = await getDriveFolder(accessToken, rootId ?? await resolveEventsFolderId(accessToken));
+  if (parent.capabilities?.canListChildren === false) {
+    throw new DriveFolderError("Your Google account cannot list events in this folder.", 403);
+  }
+  const drive = driveClient(accessToken);
+  const files = await listDriveChildren(drive, parent, `mimeType = '${FOLDER_MIME}'`, "id,name,modifiedTime");
+  return files
+    .flatMap((f) => f.id && f.name ? [{
+      id: f.id,
+      name: f.name,
       modifiedTime: f.modifiedTime ?? undefined,
-    }))
-    // Drive's orderBy:"name" is byte-ordered (uppercase before lowercase);
-    // re-sort locale-aware for a natural A→Z order.
+    }] : [])
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
@@ -107,9 +168,9 @@ export async function listEvents(accessToken: string): Promise<EventFolder[]> {
 export async function createEventFolder(
   accessToken: string,
   name: string,
+  parentId: string,
 ): Promise<EventFolder> {
   const drive = driveClient(accessToken);
-  const parentId = await resolveEventsFolderId(accessToken);
   const res = await drive.files.create({
     requestBody: {
       name,
@@ -117,6 +178,7 @@ export async function createEventFolder(
       parents: [parentId],
     },
     fields: "id, name, modifiedTime",
+    supportsAllDrives: true,
   });
   return {
     id: res.data.id!,
@@ -183,7 +245,7 @@ export async function getFileName(
 ): Promise<string | null> {
   const drive = driveClient(accessToken);
   try {
-    const res = await drive.files.get({ fileId, fields: "name" });
+    const res = await drive.files.get({ fileId, fields: "name", supportsAllDrives: true });
     return res.data.name ?? null;
   } catch {
     return null;
@@ -202,6 +264,8 @@ export async function listEventFiles(
       "files(id, name, mimeType, shortcutDetails(targetId, targetMimeType))",
     orderBy: "name",
     spaces: "drive",
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
     pageSize: 200,
   });
 

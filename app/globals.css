@@ -3,14 +3,21 @@
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-  --color-accent: #e11d48;
-  --color-accent-dark: #be123c;
-  --color-accent-soft: #fff1f2;
+  --font-display: Georgia, "Times New Roman", serif;
+  --color-canvas: #f8f4ef;
+  --color-paper: #fffdf9;
+  --color-ink: #2d2026;
+  --color-muted: #675860;
+  --color-line: #e9dfd8;
+  --color-accent: #9d3a49;
+  --color-accent-dark: #762938;
+  --color-accent-soft: #f7e8e7;
+  --color-plum: #351f2b;
 }
 
 html {
-  background: #f8fafc;
-  color: #0f172a;
+  background: var(--color-canvas);
+  color: var(--color-ink);
 }
 
 body {
@@ -18,18 +25,64 @@ body {
 }
 
 ::selection {
-  background: #fecdd3;
-  color: #881337;
+  background: #efc5c8;
+  color: #56202c;
 }
 
-/* Match the self-hosted TinyMCE chrome to the app's slate/rose palette. */
+@layer components {
+  .page-shell {
+    @apply mx-auto w-full max-w-7xl px-4 py-6 sm:px-8 sm:py-9 lg:px-10;
+  }
+
+  .surface {
+    @apply rounded-2xl border border-line bg-paper;
+    box-shadow: 0 2px 4px #351f2b06;
+  }
+
+  .display-heading {
+    @apply font-display text-4xl leading-[1.04] tracking-[-0.045em] sm:text-5xl;
+  }
+
+  .primary-button,
+  .secondary-button {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55;
+  }
+
+  .primary-button {
+    @apply border border-transparent bg-accent text-white enabled:hover:bg-accent-dark;
+  }
+
+  .secondary-button {
+    @apply border border-line bg-paper text-ink hover:border-accent/45 hover:bg-accent-soft;
+  }
+
+  .field-control {
+    @apply min-h-11 rounded-lg border border-line bg-paper px-3 py-2 text-sm text-ink outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/20;
+  }
+
+  .page-error {
+    @apply rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900;
+  }
+
+  .dashboard-banner {
+    background-color: var(--color-plum);
+    background-image:
+      radial-gradient(circle at 92% 115%, #b85b64 0%, transparent 48%),
+      radial-gradient(circle at 100% 0%, #6b394e 0%, transparent 50%);
+  }
+
+  .event-section {
+    @apply scroll-mt-4 focus:outline-none sm:scroll-mt-24;
+  }
+}
+
 .tox-tinymce {
   border: 0 !important;
   border-radius: 0 !important;
 }
 
 .tox .tox-editor-header {
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--color-line);
   box-shadow: none !important;
 }
 
@@ -37,7 +90,7 @@ body {
 .tox .tox-toolbar__primary,
 .tox .tox-toolbar-overlord,
 .tox .tox-menubar {
-  background: #f8fafc !important;
+  background: #f8f4ef !important;
 }
 
 .tox .tox-tbtn {
@@ -45,17 +98,17 @@ body {
 }
 
 .tox .tox-tbtn:hover {
-  background: #e2e8f0 !important;
+  background: #ede3df !important;
 }
 
 .tox .tox-tbtn--enabled,
-.tox .tox .tox-tbtn--enabled:hover {
-  background: #ffe4e6 !important;
-  color: #be123c !important;
+.tox .tox-tbtn--enabled:hover {
+  background: var(--color-accent-soft) !important;
+  color: var(--color-accent-dark) !important;
 }
 
 .tox .tox-tbtn--enabled svg {
-  fill: #be123c !important;
+  fill: var(--color-accent-dark) !important;
 }
 
 .tox .tox-edit-area__iframe {

@@ -1,19 +1,23 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { isTemporaryExpenseId } from "@/lib/receiptConfig";
+import ReceiptUpload from "./ReceiptUpload";
 import {
   CheckIcon,
+  ExternalLinkIcon,
   PlusIcon,
   SparklesIcon,
   WalletIcon,
   XIcon,
 } from "./icons";
-import type { BudgetExpense, EventBudget as EventBudgetData, EventMeta } from "@/lib/types";
+import type { BudgetExpense, EventBudget as EventBudgetData, EventMeta, EventReceipts, ReceiptFile } from "@/lib/types";
 
 interface Props {
   eventId: string;
   initialMeta: EventMeta;
+  receiptAccess: "enabled" | "disabled" | "sign-in";
 }
 
 const MONEY = new Intl.NumberFormat("en-SG", {
@@ -22,8 +26,7 @@ const MONEY = new Intl.NumberFormat("en-SG", {
   minimumFractionDigits: 2,
 });
 
-const INPUT =
-  "w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-accent focus:ring-2 focus:ring-accent/20";
+const INPUT = "field-control w-full min-w-0";
 
 function round2(value: number) {
   return Math.round(value * 100) / 100;
@@ -33,21 +36,59 @@ function newId() {
   return crypto.randomUUID();
 }
 
-export default function EventBudget({ eventId, initialMeta }: Props) {
+export default function EventBudget({ eventId, initialMeta, receiptAccess }: Props) {
   const router = useRouter();
   const [budget, setBudget] = useState<EventBudgetData>(initialMeta.budget);
-  const [savedSnapshot, setSavedSnapshot] = useState(() =>
-    JSON.stringify(initialMeta.budget),
-  );
+  const [savedBudget, setSavedBudget] = useState<EventBudgetData>(initialMeta.budget);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [justSaved, setJustSaved] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+  const [receipts, setReceipts] = useState<EventReceipts | null>(null);
+  const [receiptError, setReceiptError] = useState("");
+  const [receiptAttempts, setReceiptAttempts] = useState(0);
 
-  const dirty = JSON.stringify(budget) !== savedSnapshot;
+  const dirty = JSON.stringify(budget) !== JSON.stringify(savedBudget);
+  const needsExpenseIds = receiptAccess === "enabled" && savedBudget.expenses.some((expense) => isTemporaryExpenseId(expense.id));
+  const savedIds = new Set(savedBudget.expenses.map((expense) => expense.id));
+  const receiptsByExpense = new Map<string, ReceiptFile[]>();
+  for (const receipt of receipts?.receipts ?? []) {
+    const linked = receiptsByExpense.get(receipt.expenseId);
+    if (linked) linked.push(receipt);
+    else receiptsByExpense.set(receipt.expenseId, [receipt]);
+  }
+
+  useEffect(() => {
+    if (receiptAccess !== "enabled") return;
+    const controller = new AbortController();
+    async function loadReceipts() {
+      try {
+        const response = await fetch(`/api/events/${encodeURIComponent(eventId)}/receipts`, { signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not load receipts.");
+        setReceipts(data);
+      } catch (failure) {
+        if (!controller.signal.aborted) {
+          setReceiptError(failure instanceof Error && !(failure instanceof SyntaxError)
+            ? failure.message
+            : "Could not load receipts.");
+        }
+      }
+    }
+    void loadReceipts();
+    return () => controller.abort();
+  }, [eventId, receiptAccess, receiptAttempts]);
+
+  function addReceipt(receipt: ReceiptFile, folderUrl: string) {
+    setReceipts((current) => current && ({
+      ...current,
+      folderUrl,
+      receipts: [...current.receipts.filter((item) => item.id !== receipt.id), receipt],
+    }));
+  }
 
   function updateBudget(updater: (prev: EventBudgetData) => EventBudgetData) {
     setBudget(updater);
-    setJustSaved(false);
+    setSaveMessage("");
   }
 
   const totalSpent = useMemo(
@@ -91,7 +132,7 @@ export default function EventBudget({ eventId, initialMeta }: Props) {
   async function handleSave() {
     setSaving(true);
     setError(null);
-    setJustSaved(false);
+    setSaveMessage("");
     try {
       const res = await fetch(`/api/events/${eventId}/meta`, {
         method: "PUT",
@@ -102,8 +143,8 @@ export default function EventBudget({ eventId, initialMeta }: Props) {
       if (!res.ok) throw new Error(data.error || "Failed to save budget");
       const next = data.meta as EventMeta;
       setBudget(next.budget);
-      setSavedSnapshot(JSON.stringify(next.budget));
-      setJustSaved(true);
+      setSavedBudget(next.budget);
+      setSaveMessage(data.indexPending ? "Saved to Drive. The dashboard will catch up after syncing." : "Saved");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save budget");
@@ -113,36 +154,28 @@ export default function EventBudget({ eventId, initialMeta }: Props) {
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent">
+    <section id="event-budget" tabIndex={-1} aria-labelledby="event-budget-title" className="event-section surface p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-dark">
             <WalletIcon className="h-5 w-5" />
           </span>
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 id="event-budget-title" className="text-base font-semibold text-ink">
               Event budget
             </h2>
-            <p className="text-xs text-slate-500">
-              Track what the event costs — add each expense as it comes in.
-            </p>
+            <p className="mt-0.5 text-xs text-muted">Expenses in Singapore dollars</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {justSaved && (
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
-              <CheckIcon className="h-3.5 w-3.5" />
-              Saved
-            </span>
-          )}
-          {dirty && !justSaved && (
-            <span className="text-xs text-amber-600">Unsaved changes</span>
-          )}
+          <span role="status" className="text-xs font-medium text-muted">
+            {saveMessage || (dirty ? "Unsaved changes" : "")}
+          </span>
           <button
             type="button"
             onClick={handleSave}
-            disabled={!dirty || saving}
-            className="inline-flex items-center gap-2 rounded-lg bg-accent px-3.5 py-2 text-sm font-semibold text-white shadow-sm shadow-accent/20 transition enabled:hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2"
+            disabled={(!dirty && !needsExpenseIds) || saving}
+            className="primary-button"
           >
             {saving && (
               <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
@@ -161,7 +194,36 @@ export default function EventBudget({ eventId, initialMeta }: Props) {
         </p>
       )}
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-3">
+      {receiptAccess === "sign-in" && (
+        <p className="mt-3 text-sm text-muted">Sign out and sign in again to attach receipts.</p>
+      )}
+
+      {receiptAccess === "enabled" && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+          <p>
+            {receiptError || (receipts
+              ? receipts.canUpload
+                ? "Attach JPEG, PNG, WebP, or PDF receipts up to 4 MB to saved expenses."
+                : "You need Google Drive write access to upload receipts."
+              : "Loading receipts…")}
+          </p>
+          {receiptError && (
+            <button type="button" className="secondary-button" onClick={() => {
+              setReceiptError("");
+              setReceiptAttempts((attempts) => attempts + 1);
+            }}>
+              Retry receipt list
+            </button>
+          )}
+          {receipts?.folderUrl && (
+            <a href={receipts.folderUrl} target="_blank" rel="noopener noreferrer" className="secondary-button">
+              <ExternalLinkIcon className="size-4" /> Open reimbursements folder
+            </a>
+          )}
+        </div>
+      )}
+
+      <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
         <SummaryCard
           icon={<WalletIcon className="h-4 w-4" />}
           label="Total spent"
@@ -179,7 +241,7 @@ export default function EventBudget({ eventId, initialMeta }: Props) {
         />
       </div>
 
-      <div className="mt-5 rounded-2xl border border-slate-200 p-4 sm:p-5">
+      <div className="mt-5 rounded-xl border border-line p-3 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">Expenses</h3>
@@ -190,7 +252,7 @@ export default function EventBudget({ eventId, initialMeta }: Props) {
           <button
             type="button"
             onClick={addExpense}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-accent hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+            className="secondary-button"
           >
             <PlusIcon className="h-3.5 w-3.5" />
             Add expense
@@ -215,9 +277,9 @@ export default function EventBudget({ eventId, initialMeta }: Props) {
             {budget.expenses.map((expense) => (
               <li
                 key={expense.id}
-                className="rounded-xl border border-slate-200 p-3 transition hover:border-slate-300"
+                className="rounded-lg border border-line bg-white p-2.5 sm:p-3"
               >
-                <div className="grid gap-2 sm:grid-cols-[1fr_150px_130px_150px_auto]">
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.75fr)_minmax(8rem,1fr)_auto]">
                   <input
                     type="text"
                     value={expense.title}
@@ -226,7 +288,7 @@ export default function EventBudget({ eventId, initialMeta }: Props) {
                     }
                     placeholder="What was it for?"
                     aria-label="Expense title"
-                    className={`${INPUT} font-medium`}
+                    className={`${INPUT} col-span-2 font-medium md:col-span-1`}
                   />
                   <input
                     type="text"
@@ -271,11 +333,23 @@ export default function EventBudget({ eventId, initialMeta }: Props) {
                     type="button"
                     onClick={() => removeExpense(expense.id)}
                     aria-label="Remove expense"
-                    className="flex h-8 w-8 items-center justify-center self-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                    className="secondary-button size-10 self-center justify-self-end p-0 text-accent-dark"
                   >
                     <XIcon className="h-4 w-4" />
                   </button>
                 </div>
+                {receiptAccess === "enabled" && receipts &&
+                  (savedIds.has(expense.id) && !isTemporaryExpenseId(expense.id) ? (
+                    <ReceiptUpload
+                      eventId={eventId}
+                      expenseId={expense.id}
+                      receipts={receiptsByExpense.get(expense.id) ?? []}
+                      canUpload={receipts.canUpload}
+                      onUpload={addReceipt}
+                    />
+                  ) : (
+                    <p className="mt-2 text-xs text-muted">Save this expense to add receipts.</p>
+                  ))}
               </li>
             ))}
           </ul>
@@ -295,12 +369,12 @@ function SummaryCard({
   value: string;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
-      <div className="flex items-center gap-2 text-slate-400">
+    <div className="rounded-xl border border-line bg-canvas px-3 py-3 first:col-span-2 sm:p-4 sm:first:col-span-1">
+      <div className="flex items-center gap-2 text-accent-dark">
         {icon}
-        <span className="text-xs font-medium text-slate-500">{label}</span>
+        <span className="text-xs font-medium text-muted">{label}</span>
       </div>
-      <p className="mt-2 text-xl font-semibold text-slate-900">{value}</p>
+      <p className="mt-1.5 text-xl font-semibold text-ink tabular-nums">{value}</p>
     </div>
   );
 }

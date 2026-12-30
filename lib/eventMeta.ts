@@ -1,4 +1,5 @@
 import { driveClient, escapeQuery } from "./google";
+import { isTemporaryExpenseId, TEMPORARY_EXPENSE_PREFIX } from "./receiptConfig";
 import {
   EVENT_META_FILENAME,
   EVENT_STATUSES,
@@ -53,24 +54,29 @@ function parseAmount(value: unknown): number {
   return Math.round(n * 100) / 100;
 }
 
-function itemId(value: unknown): string {
-  return cleanText(value, 64) || crypto.randomUUID();
-}
+function normalizeBudget(input: unknown, persistIds: boolean): EventBudget {
+  const seen = new Set<string>();
+  function expenseId(value: unknown, position: number) {
+    const id = cleanText(value, 64);
+    if (id && !seen.has(id) && !isTemporaryExpenseId(id)) {
+      seen.add(id);
+      return id;
+    }
+    return persistIds ? crypto.randomUUID() : `${TEMPORARY_EXPENSE_PREFIX}${position}`;
+  }
 
-function normalizeBudget(input: unknown): EventBudget {
   // Legacy format: EventBudgetItem[] with { label, category, planned, actual }.
   if (Array.isArray(input)) {
     const expenses: BudgetExpense[] = [];
-    for (const raw of input.slice(0, 200)) {
+    for (const [position, raw] of input.slice(0, 200).entries()) {
       const r =
         raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
       const label = cleanText(r.label, 200);
       const category = cleanText(r.category, 100);
       const actual = parseAmount(r.actual);
-      if (!label && actual === 0) continue;
       if (actual === 0) continue;
       expenses.push({
-        id: itemId(r.id),
+        id: expenseId(r.id, position),
         title: label || category || "Expense",
         category,
         amount: actual,
@@ -101,7 +107,7 @@ function normalizeBudget(input: unknown): EventBudget {
 
   const expenses: BudgetExpense[] = [];
   if (Array.isArray(raw.expenses)) {
-    for (const item of raw.expenses.slice(0, 200)) {
+    for (const [position, item] of raw.expenses.slice(0, 200).entries()) {
       const r =
         item && typeof item === "object"
           ? (item as Record<string, unknown>)
@@ -114,7 +120,7 @@ function normalizeBudget(input: unknown): EventBudget {
         cleanText(r.category, 100) || categoryNames.get(categoryId) || "";
       const dateRaw = cleanText(r.date, 10);
       expenses.push({
-        id: itemId(r.id),
+        id: expenseId(r.id, position),
         title,
         category,
         amount,
@@ -127,7 +133,7 @@ function normalizeBudget(input: unknown): EventBudget {
 }
 
 /** Coerce untrusted JSON into a valid EventMeta, filling gaps with defaults. */
-export function normalizeEventMeta(input: unknown): EventMeta {
+export function normalizeEventMeta(input: unknown, persistExpenseIds = false): EventMeta {
   const raw =
     input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const status = EVENT_STATUSES.includes(raw.status as EventStatus)
@@ -147,7 +153,7 @@ export function normalizeEventMeta(input: unknown): EventMeta {
     organizingCg: cleanText(raw.organizingCg, MAX_SHORT),
     status,
     notes: cleanText(raw.notes, MAX_LONG),
-    budget: normalizeBudget(raw.budget),
+    budget: normalizeBudget(raw.budget, persistExpenseIds),
     updatedAt: cleanText(raw.updatedAt, 40),
     updatedBy: cleanText(raw.updatedBy, MAX_SHORT),
   };
@@ -162,6 +168,8 @@ async function findMetaFileId(
     q: `'${escapeQuery(folderId)}' in parents and name = '${EVENT_META_FILENAME}' and trashed = false`,
     fields: "files(id)",
     spaces: "drive",
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
     pageSize: 1,
   });
   return res.data.files?.[0]?.id ?? null;
@@ -172,17 +180,13 @@ async function downloadMeta(
   fileId: string,
 ): Promise<EventMeta> {
   const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
     { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" },
   );
   if (!res.ok) {
     throw new Error(`Failed to read event metadata (${res.status})`);
   }
-  try {
-    return normalizeEventMeta(await res.json());
-  } catch {
-    return defaultEventMeta();
-  }
+  return normalizeEventMeta(await res.json());
 }
 
 /** Read amoredio-event.json from an event folder; returns defaults if absent. */
@@ -199,6 +203,7 @@ export async function readEventMeta(
 export async function readEventMetas(
   accessToken: string,
   folderIds: string[],
+  strict = false,
 ): Promise<Map<string, EventMeta>> {
   const result = new Map<string, EventMeta>();
   const chunkSize = 8;
@@ -208,7 +213,8 @@ export async function readEventMetas(
       chunk.map(async (id) => {
         try {
           return [id, await readEventMeta(accessToken, id)] as const;
-        } catch {
+        } catch (error) {
+          if (strict) throw error;
           return [id, defaultEventMeta()] as const;
         }
       }),
@@ -232,13 +238,13 @@ export async function writeEventMeta(
   const drive = driveClient(accessToken);
   const fileId = await findMetaFileId(accessToken, folderId);
   const existing = fileId
-    ? await downloadMeta(accessToken, fileId).catch(() => defaultEventMeta())
+    ? await downloadMeta(accessToken, fileId)
     : defaultEventMeta();
   const patch =
     input && typeof input === "object"
       ? (input as Record<string, unknown>)
       : {};
-  const meta = normalizeEventMeta({ ...existing, ...patch });
+  const meta = normalizeEventMeta({ ...existing, ...patch }, true);
   meta.updatedAt = new Date().toISOString();
   meta.updatedBy = updatedBy;
   const body = JSON.stringify(meta, null, 2);
@@ -248,6 +254,7 @@ export async function writeEventMeta(
       fileId,
       media: { mimeType: "application/json", body },
       fields: "id,modifiedTime",
+      supportsAllDrives: true,
     });
   } else {
     await drive.files.create({
@@ -258,6 +265,7 @@ export async function writeEventMeta(
       },
       media: { mimeType: "application/json", body },
       fields: "id",
+      supportsAllDrives: true,
     });
   }
 

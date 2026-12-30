@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import StatusBadge from "./StatusBadge";
-import { CalendarIcon, MapPinIcon, SearchIcon, UsersIcon } from "./icons";
+import { ArrowRightIcon, CalendarIcon, ClockIcon, MapPinIcon, SearchIcon, UsersIcon } from "./icons";
 import { formatEventDate, formatShortDate } from "@/lib/format";
 import {
   EVENT_STATUSES,
@@ -15,145 +15,160 @@ import {
 export default function EventsGrid({ events }: { events: EventCardData[] }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<EventStatus | "all">("all");
+  const [sortByDate, setSortByDate] = useState(false);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return events.filter((event) => {
-      if (status !== "all" && event.meta.status !== status) return false;
-      if (!q) return true;
-      return [
-        event.name,
-        event.meta.venue,
-        event.meta.description,
-        event.meta.organizingCg,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(q);
+  const search = query.trim().toLowerCase();
+  const filtered = events.filter((event) => {
+    if (status !== "all" && event.meta.status !== status) return false;
+    return [event.name, event.meta.venue, event.meta.description, event.meta.organizingCg]
+      .join(" ")
+      .toLowerCase()
+      .includes(search);
+  });
+
+  if (sortByDate) {
+    filtered.sort((a, b) => {
+      return (a.meta.date || "9999-99-99").localeCompare(b.meta.date || "9999-99-99");
     });
-  }, [events, query, status]);
+  }
 
-  if (events.length === 0) {
+  function resetFilters() {
+    setQuery("");
+    setStatus("all");
+  }
+
+  if (!events.length) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
-        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-          <CalendarIcon className="h-6 w-6" />
+      <div className="surface mt-6 px-6 py-12 text-center">
+        <span className="mx-auto flex size-12 items-center justify-center rounded-xl bg-accent-soft text-accent-dark">
+          <CalendarIcon className="size-6" />
         </span>
-        <p className="mt-4 text-sm font-medium text-slate-700">
-          No events found in your Events folder yet.
-        </p>
-        <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
-          Create a subfolder for each event inside your Drive{" "}
-          <span className="font-medium text-slate-700">Events</span> folder,
-          then refresh this page.
+        <h2 className="mt-4 font-display text-2xl text-ink">No events yet</h2>
+        <p className="mx-auto mt-2 max-w-sm text-sm text-muted">
+          Select New event to get started, or add an event folder in Google Drive.
         </p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+    <section aria-labelledby="event-list-title" className="mt-8 sm:mt-10">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 id="event-list-title" className="font-display text-[1.8rem] leading-tight tracking-tight text-ink">
+          All events
+        </h2>
+        <p role="status" className="text-sm text-muted">
+          {filtered.length === events.length
+            ? `${events.length} ${events.length === 1 ? "event" : "events"}`
+            : `${filtered.length} of ${events.length} events`}
+        </p>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-3">
+        <div className="relative col-span-2 sm:col-span-1">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-[18px] -translate-y-1/2 text-muted" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search events, venues, descriptions…"
+            placeholder="Search events, venues, or groups"
             aria-label="Search events"
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-accent focus:ring-2 focus:ring-accent/20"
+            className="field-control w-full pl-10"
           />
         </div>
         <select
           value={status}
           onChange={(e) => setStatus(e.target.value as EventStatus | "all")}
           aria-label="Filter by status"
-          className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 shadow-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20"
+          className="field-control min-w-0"
         >
           <option value="all">All statuses</option>
-          {EVENT_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {EVENT_STATUS_LABELS[s]}
-            </option>
+          {EVENT_STATUSES.map((item) => (
+            <option key={item} value={item}>{EVENT_STATUS_LABELS[item]}</option>
           ))}
+        </select>
+        <select
+          value={sortByDate ? "date" : "name"}
+          onChange={(e) => setSortByDate(e.target.value === "date")}
+          aria-label="Sort events"
+          className="field-control min-w-0"
+        >
+          <option value="name">Name (A–Z)</option>
+          <option value="date">Date (earliest)</option>
         </select>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-          No events match your filters.
+        <div className="surface mt-4 p-8 text-center sm:p-10">
+          <p className="font-semibold text-ink">No events match your filters.</p>
+          <button type="button" onClick={resetFilters} className="secondary-button mt-4">
+            Clear filters
+          </button>
         </div>
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((event) => {
-            const eventDate = formatEventDate(event.meta.date);
-            const updated = formatShortDate(event.modifiedTime);
-            return (
-              <li key={event.id}>
-                <Link
-                  href={`/events/${event.id}`}
-                  className="group flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-lg hover:shadow-slate-200/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-                        <CalendarIcon className="h-5 w-5" />
-                      </span>
-                      <span className="truncate text-base font-semibold text-slate-900 group-hover:text-accent">
-                        {event.name}
-                      </span>
-                    </div>
-                    <StatusBadge status={event.meta.status} />
-                  </div>
-
-                  {event.meta.description && (
-                    <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-slate-500">
-                      {event.meta.description}
-                    </p>
-                  )}
-
-                  <dl className="mt-4 space-y-1.5 text-xs text-slate-500">
-                    {eventDate && (
-                      <div className="flex items-center gap-2">
-                        <dt className="sr-only">Date</dt>
-                        <CalendarIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <dd>
-                          {eventDate}
-                          {event.meta.startTime ? ` · ${event.meta.startTime}` : ""}
-                        </dd>
-                      </div>
-                    )}
-                    {event.meta.organizingCg && (
-                      <div className="flex items-center gap-2">
-                        <dt className="sr-only">Organizing CG</dt>
-                        <UsersIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <dd className="truncate">
-                          CG: {event.meta.organizingCg}
-                        </dd>
-                      </div>
-                    )}
-                    {event.meta.venue && (
-                      <div className="flex items-center gap-2">
-                        <dt className="sr-only">Venue</dt>
-                        <MapPinIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <dd className="truncate">{event.meta.venue}</dd>
-                      </div>
-                    )}
-                  </dl>
-
-                  <div className="mt-auto flex items-center justify-between pt-4 text-xs text-slate-400">
-                    <span>{updated ? `Updated ${updated}` : ""}</span>
-                    <span className="font-medium text-accent opacity-0 transition group-hover:opacity-100">
-                      Open →
-                    </span>
-                  </div>
-                </Link>
-              </li>
-            );
-          })}
+        <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filtered.map((event) => <EventCard key={event.id} event={event} />)}
         </ul>
       )}
-    </div>
+    </section>
+  );
+}
+
+function EventCard({ event }: { event: EventCardData }) {
+  const { date, description, organizingCg, venue, startTime, status } = event.meta;
+  const eventDate = formatEventDate(date);
+  const updated = formatShortDate(event.modifiedTime);
+
+  return (
+    <li>
+      <Link
+        href={`/events/${event.id}`}
+        className="surface group flex h-full flex-col p-5 transition hover:border-accent/45 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-accent-dark">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-soft">
+              <CalendarIcon className="size-4" />
+            </span>
+            {eventDate ? <time dateTime={date}>{eventDate}</time> : "Date to be set"}
+          </div>
+          <StatusBadge status={status} />
+        </div>
+
+        <h3 className="mt-4 text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink group-hover:text-accent-dark">
+          {event.name}
+        </h3>
+        {description && <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-muted">{description}</p>}
+
+        <div className="mt-auto pt-4">
+          <div className="flex items-end justify-between gap-2.5 border-t border-line pt-3">
+            <ul className="min-w-0 space-y-1.5 text-xs text-muted">
+              {startTime && (
+                <li className="flex items-start gap-1.5">
+                  <ClockIcon className="size-3.5 shrink-0" />
+                  <span>{startTime}</span>
+                </li>
+              )}
+              {venue && (
+                <li className="flex items-start gap-1.5">
+                  <MapPinIcon className="size-3.5 shrink-0" />
+                  <span className="wrap-anywhere">{venue}</span>
+                </li>
+              )}
+              {organizingCg && (
+                <li className="flex items-start gap-1.5">
+                  <UsersIcon className="size-3.5 shrink-0" />
+                  <span className="wrap-anywhere">{organizingCg}</span>
+                </li>
+              )}
+              {updated && <li className="pt-0.5">Folder updated {updated}</li>}
+            </ul>
+            <span className="grid size-8 shrink-0 place-items-center rounded-full border border-line text-accent-dark transition group-hover:border-accent-soft group-hover:bg-accent-soft">
+              <ArrowRightIcon className="size-4" />
+            </span>
+          </div>
+        </div>
+      </Link>
+    </li>
   );
 }

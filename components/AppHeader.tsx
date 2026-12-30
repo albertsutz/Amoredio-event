@@ -16,37 +16,40 @@ function initials(value?: string | null) {
 
 export default async function AppHeader() {
   const session = await auth();
-  const user = session?.user;
+  const user = session?.error ? null : session?.user;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+    <header className="relative z-40 border-b border-line bg-paper/95 backdrop-blur sm:sticky sm:top-0">
+      <div className="mx-auto grid w-full max-w-7xl grid-cols-[1fr_auto] items-center gap-x-3 px-4 sm:min-h-17 sm:grid-cols-[1fr_auto_1fr] sm:px-8 lg:px-10">
         <Link
           href="/"
-          className="flex items-center gap-2.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          className="col-start-1 row-start-1 my-3 flex w-fit items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-sm font-bold text-white shadow-sm shadow-accent/30">
+          <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-plum font-display text-xl text-white">
             A
           </span>
-          <span className="hidden text-lg font-semibold tracking-tight text-slate-900 sm:inline">
-            Amoredio{" "}
-            <span className="font-normal text-slate-400">Events</span>
+          <span className="text-sm font-semibold tracking-tight text-ink sm:text-base">
+            Amoredio <span className="font-normal text-muted">Events</span>
           </span>
         </Link>
 
         {user ? (
-          <div className="flex items-center gap-2 sm:gap-3">
-            <MainNav />
-            <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-3 lg:flex">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-900 text-[11px] font-semibold text-white">
-                {initials(user.name ?? user.email)}
-              </span>
-              <span className="max-w-[180px] truncate text-xs text-slate-500">
-                {user.email}
-              </span>
+          <>
+            <div className="col-span-2 row-start-2 border-t border-line sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:border-0">
+              <MainNav />
             </div>
-            <SignOutButton />
-          </div>
+            <div className="col-start-2 row-start-1 flex items-center justify-end gap-2 sm:col-start-3 sm:gap-3">
+              <div className="hidden min-w-0 items-center gap-2.5 lg:flex" title={user.email ?? undefined}>
+                <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-dark">
+                  {initials(user.name ?? user.email)}
+                </span>
+                <span className="max-w-40 truncate text-xs font-medium text-muted">
+                  {user.name ?? user.email}
+                </span>
+              </div>
+              <SignOutButton />
+            </div>
+          </>
         ) : null}
       </div>
     </header>

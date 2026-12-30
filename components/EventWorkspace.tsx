@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useMemo, useState } from "react";
 import EmailEditor from "./EmailEditor";
+import Modal from "./Modal";
 import {
   CheckIcon,
   ExternalLinkIcon,
@@ -34,6 +35,7 @@ interface Props {
   eventName: string;
   eventMeta: EventMeta;
   files: DriveFile[];
+  sender: string;
 }
 
 interface LocalAttachment extends SendAttachment {
@@ -81,6 +83,7 @@ export default function EventWorkspace({
   eventName,
   eventMeta,
   files,
+  sender,
 }: Props) {
   const [fileList, setFileList] = useState<DriveFile[]>(files);
   const [refreshingFiles, setRefreshingFiles] = useState(false);
@@ -369,38 +372,46 @@ export default function EventWorkspace({
   ];
 
   return (
-    <div className="mt-6 space-y-5">
-      <ol className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:gap-3 sm:p-4">
-        {steps.map((step, index) => {
-          const done = currentStep > step.n;
-          const active = currentStep === step.n;
-          return (
-            <li key={step.n} className="flex flex-1 items-center gap-2">
-              <span
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                  done
-                    ? "bg-emerald-100 text-emerald-700"
-                    : active
-                      ? "bg-accent text-white"
-                      : "bg-slate-100 text-slate-500"
+    <section id="event-email" tabIndex={-1} aria-labelledby="event-email-title" className="event-section space-y-4">
+      <div className="surface p-4 sm:p-6">
+        <div className="flex items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-dark">
+            <MailIcon className="size-5" />
+          </span>
+          <h2 id="event-email-title" className="text-base font-semibold text-ink">Email participants</h2>
+        </div>
+        <ol aria-label="Email progress" className="mt-4 grid grid-cols-3 gap-1.5 sm:gap-2">
+          {steps.map((step) => {
+            const done = currentStep > step.n;
+            const active = currentStep === step.n;
+            return (
+              <li
+                key={step.n}
+                aria-current={active ? "step" : undefined}
+                className={`flex min-w-0 flex-col items-start gap-1.5 rounded-lg border px-2 py-2.5 sm:flex-row sm:items-center sm:gap-2.5 sm:px-3 ${
+                  active ? "border-accent/30 bg-accent-soft" : "border-line bg-canvas"
                 }`}
               >
-                {done ? <CheckIcon className="h-3.5 w-3.5" /> : step.n}
-              </span>
-              <span
-                className={`truncate text-xs font-medium sm:text-sm ${
-                  active ? "text-slate-900" : "text-slate-500"
-                }`}
-              >
-                {step.label}
-              </span>
-              {index < steps.length - 1 && (
-                <span className="hidden h-px flex-1 bg-slate-200 sm:block" />
-              )}
-            </li>
-          );
-        })}
-      </ol>
+                <span
+                  aria-label={done ? "Done" : undefined}
+                  className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${
+                    done
+                      ? "bg-emerald-100 text-emerald-800"
+                      : active
+                        ? "bg-accent text-white"
+                        : "bg-paper text-muted"
+                  }`}
+                >
+                  {done ? <CheckIcon className="size-3.5" /> : step.n}
+                </span>
+                <span className={`text-xs font-semibold sm:text-sm ${active ? "text-accent-dark" : "text-muted"}`}>
+                  {step.label}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
 
       {/* Step 1: choose file */}
       <Section
@@ -779,18 +790,8 @@ export default function EventWorkspace({
       )}
 
       {previewOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setPreviewOpen(false);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="email-preview-title"
-            className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-          >
+        <Modal labelledBy="email-preview-title" onDismiss={() => setPreviewOpen(false)} className="max-w-4xl">
+          <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-3">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
@@ -814,7 +815,7 @@ export default function EventWorkspace({
                 type="button"
                 onClick={() => setPreviewOpen(false)}
                 aria-label="Close preview"
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+                className="secondary-button size-10 shrink-0 p-0"
               >
                 <XIcon className="h-4 w-4" />
               </button>
@@ -825,7 +826,7 @@ export default function EventWorkspace({
                 <span className="w-14 shrink-0 text-xs text-slate-400">
                   From
                 </span>
-                <span className="font-medium text-slate-900">AmoreDio</span>
+                <span className="min-w-0 truncate font-medium text-ink">{sender}</span>
               </div>
               <div className="flex items-center gap-3">
                 <span className="w-14 shrink-0 text-xs text-slate-400">To</span>
@@ -862,12 +863,12 @@ export default function EventWorkspace({
               title="Email preview"
               srcDoc={previewDoc}
               sandbox=""
-              className="h-[68vh] w-full bg-slate-100"
+              className="h-[68dvh] min-h-0 w-full bg-canvas"
             />
           </div>
-        </div>
+        </Modal>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -893,8 +894,7 @@ function FormInstructions({
           <div>
             <p className="text-sm font-medium text-slate-900">{form.name}</p>
             <p className="mt-0.5 text-xs text-slate-500">
-              This Google Form doesn&apos;t have a response Sheet connected yet.
-              It takes about 30 seconds:
+              Open the form to find or create its response sheet.
             </p>
           </div>
         </div>
@@ -997,7 +997,7 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+    <section className="surface p-4 sm:p-6">
       <div className="mb-5 flex items-start gap-3">
         <span
           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
@@ -1009,7 +1009,7 @@ function Section({
           {state === "done" ? <CheckIcon className="h-4 w-4" /> : step}
         </span>
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
+          <h3 className="text-base font-semibold text-ink">{title}</h3>
           {subtitle && (
             <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>
           )}

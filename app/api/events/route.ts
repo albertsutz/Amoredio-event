@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { copyEventTemplates, createEventFolder } from "@/lib/google";
+import { databaseConfigured } from "@/lib/db";
+import { copyEventTemplates, createEventFolder, resolveEventsFolderId } from "@/lib/google";
 import { driveWriteErrorMessage, writeEventMeta } from "@/lib/eventMeta";
+import { recordDashboardEvent } from "@/lib/eventIndex";
+import { prepareReimbursementsFolder } from "@/lib/reimbursements";
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -28,16 +31,26 @@ export async function POST(req: Request) {
   }
 
   try {
-    const event = await createEventFolder(session.accessToken, name);
-    const templates = await copyEventTemplates(session.accessToken, event.id);
-    await writeEventMeta(
+    const rootId = await resolveEventsFolderId(session.accessToken);
+    const event = await createEventFolder(session.accessToken, name, rootId);
+    const [templates, receiptFolderPending] = await Promise.all([
+      copyEventTemplates(session.accessToken, event.id),
+      databaseConfigured()
+        ? prepareReimbursementsFolder(session.accessToken, event).then(() => false, () => true)
+        : false,
+    ]);
+    const meta = await writeEventMeta(
       session.accessToken,
       event.id,
       { status: "planning" },
       session.user?.email ?? "",
     );
+    const indexPending = await recordDashboardEvent(session.googleAccountId, rootId, event, meta).then(
+      () => false,
+      () => true,
+    );
     return NextResponse.json(
-      { event, copied: templates.copied, failed: templates.failed },
+      { event, copied: templates.copied, failed: templates.failed, indexPending, receiptFolderPending },
       { status: 201 },
     );
   } catch (err) {

@@ -6,7 +6,7 @@ export default function SignOutButton() {
   return (
     <button
       onClick={() => signOut({ callbackUrl: "/login" })}
-      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:px-3"
+      className="min-h-10 shrink-0 rounded-lg px-2.5 text-sm font-medium text-muted transition hover:bg-accent-soft hover:text-accent-dark focus-visible:outline-2 focus-visible:outline-accent"
     >
       Sign out
     </button>

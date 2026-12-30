@@ -1,66 +1,87 @@
 "use client";
 
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import CopyBirthdaysButton from "./CopyBirthdaysButton";
 
-export default function MonthTabs({
-  thisMonthName,
-  nextMonthName,
-  thisMonthCount,
-  nextMonthCount,
-  thisMonthContent,
-  nextMonthContent,
-}: {
-  thisMonthName: string;
-  nextMonthName: string;
-  thisMonthCount?: number;
-  nextMonthCount?: number;
-  thisMonthContent: ReactNode;
-  nextMonthContent: ReactNode;
-}) {
-  const [tab, setTab] = useState<"this" | "next">("this");
+type Month = {
+  name: string;
+  count: number;
+  content: ReactNode;
+  copyText: string;
+};
 
-  const tabs = [
-    { key: "this" as const, label: thisMonthName, count: thisMonthCount },
-    { key: "next" as const, label: nextMonthName, count: nextMonthCount },
-  ];
+export default function MonthTabs({ months }: { months: [Month, Month] }) {
+  const id = useId();
+  const [selected, setSelected] = useState(0);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  function handleTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft":
+      case "ArrowRight":
+        next = 1 - index;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    setSelected(next);
+    tabRefs.current[next]?.focus();
+  }
 
   return (
     <div>
-      <div
-        role="tablist"
-        aria-label="Birthday month"
-        className="mb-8 grid grid-cols-2 gap-1 rounded-2xl border border-slate-200 bg-slate-100/80 p-1"
-      >
-        {tabs.map((item) => (
-          <button
-            key={item.key}
-            role="tab"
-            aria-selected={tab === item.key}
-            onClick={() => setTab(item.key)}
-            className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ${
-              tab === item.key
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-500 hover:text-slate-700"
-            }`}
-          >
-            <span className="truncate">{item.label}</span>
-            {item.count != null && (
-              <span
-                className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
-                  tab === item.key
-                    ? "bg-accent-soft text-accent"
-                    : "bg-slate-200/70 text-slate-500"
+      <div className="surface mb-5 flex flex-col gap-3 p-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div role="tablist" aria-label="Birthday month" className="grid grid-cols-2 gap-1 rounded-xl bg-canvas p-1 sm:min-w-72">
+          {months.map((month, index) => {
+            const active = selected === index;
+            return (
+              <button
+                key={month.name}
+                id={`${id}-tab-${index}`}
+                ref={(node) => { tabRefs.current[index] = node; }}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-controls={`${id}-panel-${index}`}
+                tabIndex={active ? 0 : -1}
+                onClick={() => setSelected(index)}
+                onKeyDown={(event) => handleTabKey(event, index)}
+                className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-accent sm:gap-2 sm:px-4 ${
+                  active ? "bg-paper text-accent-dark shadow-sm" : "text-muted hover:text-ink"
                 }`}
               >
-                {item.count}
-              </span>
-            )}
-          </button>
-        ))}
+                {month.name}
+                <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-xs text-accent-dark tabular-nums">
+                  {month.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <CopyBirthdaysButton key={selected} text={months[selected].copyText} />
       </div>
 
-      {tab === "this" ? thisMonthContent : nextMonthContent}
+      {months.map((month, index) => (
+        <div
+          key={month.name}
+          id={`${id}-panel-${index}`}
+          role="tabpanel"
+          aria-labelledby={`${id}-tab-${index}`}
+          hidden={selected !== index}
+          tabIndex={0}
+          className="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+        >
+          {month.content}
+        </div>
+      ))}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import { databaseConfigured } from "@/lib/db";
 import { getFileName, listEventFiles } from "@/lib/google";
 import { defaultEventMeta, readEventMeta } from "@/lib/eventMeta";
 import { formatEventDate } from "@/lib/format";
@@ -12,9 +13,18 @@ import StatusBadge from "@/components/StatusBadge";
 import {
   ArrowLeftIcon,
   CalendarIcon,
+  FormIcon,
+  MailIcon,
   MapPinIcon,
   UsersIcon,
+  WalletIcon,
 } from "@/components/icons";
+
+const SECTIONS = [
+  { id: "event-details", label: "Event details", icon: FormIcon },
+  { id: "event-budget", label: "Budget", icon: WalletIcon },
+  { id: "event-email", label: "Email participants", icon: MailIcon },
+];
 
 function eventDateLine(meta: EventMeta) {
   if (!meta.date) return null;
@@ -61,75 +71,90 @@ export default async function EventPage({
   const dateLine = eventDateLine(meta);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <div className="page-shell">
       <Link
         href="/"
-        className="inline-flex items-center gap-1.5 rounded-lg text-sm text-slate-500 transition hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+        className="inline-flex min-h-9 items-center gap-2 rounded-lg text-sm font-semibold text-muted transition hover:text-accent-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         <ArrowLeftIcon className="h-4 w-4" />
         All events
       </Link>
 
-      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-                {eventName}
-              </h1>
-              <StatusBadge status={meta.status} />
-            </div>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500">
-              {meta.description ||
-                "No description yet. Add event details below to keep your team aligned."}
+      <div className="surface mt-2 overflow-hidden sm:rounded-3xl">
+        <div className="bg-[#f4e8e5] px-5 py-6 sm:px-8 sm:py-8">
+          <StatusBadge status={meta.status} />
+          <h1 className="display-heading mt-3 wrap-anywhere">{eventName}</h1>
+          {meta.description && (
+            <p className="mt-3 max-w-3xl text-sm leading-relaxed wrap-anywhere text-muted sm:text-base">
+              {meta.description}
             </p>
-          </div>
-        </div>
+          )}
 
-        {(dateLine || meta.venue || meta.organizingCg) && (
-          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-slate-100 pt-4 text-sm text-slate-600">
-            {dateLine && (
-              <span className="inline-flex items-center gap-2">
-                <CalendarIcon className="h-4 w-4 text-slate-400" />
-                {dateLine}
-              </span>
-            )}
-            {meta.organizingCg && (
-              <span className="inline-flex items-center gap-2">
-                <UsersIcon className="h-4 w-4 text-slate-400" />
-                Organizing CG: {meta.organizingCg}
-              </span>
-            )}
-            {meta.venue && (
-              <span className="inline-flex items-center gap-2">
-                <MapPinIcon className="h-4 w-4 text-slate-400" />
-                {meta.venue}
-              </span>
-            )}
-          </div>
+          {(dateLine || meta.venue || meta.organizingCg) && (
+            <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-2.5 border-t border-[#e6d2d0] pt-4 text-sm text-ink">
+              {dateLine && (
+                <li className="flex items-start gap-2">
+                  <CalendarIcon className="size-4 shrink-0 text-accent-dark" />
+                  {dateLine}
+                </li>
+              )}
+              {meta.venue && (
+                <li className="flex min-w-0 items-start gap-2">
+                  <MapPinIcon className="size-4 shrink-0 text-accent-dark" />
+                  <span className="wrap-anywhere">{meta.venue}</span>
+                </li>
+              )}
+              {meta.organizingCg && (
+                <li className="flex min-w-0 items-start gap-2">
+                  <UsersIcon className="size-4 shrink-0 text-accent-dark" />
+                  <span className="wrap-anywhere">Organizing CG: {meta.organizingCg}</span>
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
+        {!error && (
+          <nav aria-label="Event sections" className="flex flex-wrap gap-1.5 border-t border-line px-3 py-2 sm:gap-2.5 sm:px-5">
+            {SECTIONS.map(({ id: sectionId, label, icon: Icon }) => (
+              <a
+                key={sectionId}
+                href={`#${sectionId}`}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg px-2.5 text-sm font-semibold text-muted transition hover:bg-accent-soft hover:text-accent-dark focus-visible:outline-2 focus-visible:outline-accent sm:px-3"
+              >
+                <Icon className="size-4 text-accent-dark" />
+                {label}
+              </a>
+            ))}
+          </nav>
         )}
       </div>
 
       {warning && (
-        <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <div role="status" className="page-error mt-5">
           {warning}
         </div>
       )}
 
       {error ? (
-        <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <div role="alert" className="page-error mt-5">
           {error}
         </div>
       ) : (
-        <div className="mt-6 space-y-6">
+        <div className="mt-5 space-y-5">
           <EventDetailsEditor eventId={id} initialMeta={meta} />
-          <EventBudget eventId={id} initialMeta={meta} />
+          <EventBudget
+            key={id}
+            eventId={id}
+            initialMeta={meta}
+            receiptAccess={!databaseConfigured() ? "disabled" : session.googleAccountId ? "enabled" : "sign-in"}
+          />
           <EventWorkspace
             key={id}
             eventId={id}
             eventName={eventName}
             eventMeta={meta}
             files={files}
+            sender={session.user.email ?? "Signed-in Google account"}
           />
         </div>
       )}

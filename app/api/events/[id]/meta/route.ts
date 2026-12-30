@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { databaseConfigured } from "@/lib/db";
+import { recordDashboardEvent } from "@/lib/eventIndex";
+import { DriveFolderError, getDriveFolder, resolveEventsFolderId } from "@/lib/google";
 import {
   driveWriteErrorMessage,
   readEventMeta,
@@ -38,17 +41,28 @@ export async function PUT(
   const { id } = await params;
   try {
     const body = await req.json();
+    const rootId = session.googleAccountId && databaseConfigured()
+      ? await resolveEventsFolderId(session.accessToken)
+      : undefined;
+    const event = rootId ? await getDriveFolder(session.accessToken, id, rootId) : undefined;
     const meta = await writeEventMeta(
       session.accessToken,
       id,
       body,
       session.user?.email ?? "",
     );
-    return NextResponse.json({ meta });
+    const indexPending = event && rootId
+      ? await recordDashboardEvent(session.googleAccountId, rootId, {
+        id: event.id,
+        name: event.name,
+        modifiedTime: event.modifiedTime ?? undefined,
+      }, meta).then(() => false, () => true)
+      : false;
+    return NextResponse.json({ meta, indexPending });
   } catch (err) {
     return NextResponse.json(
       { error: driveWriteErrorMessage(err) },
-      { status: 500 },
+      { status: err instanceof DriveFolderError ? err.status : 500 },
     );
   }
 }
